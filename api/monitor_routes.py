@@ -5,6 +5,7 @@ from api.route_helpers import bool_status_response
 from fastapi import APIRouter, HTTPException
 from schemas.monitor import MonitorStockCreate, MonitorStockUpdate, ToggleStock, UpdateKline
 from services.monitor_service import MonitorService
+from services.background_task_service import create_task
 from utils.api_helpers import current_timestamp, success_response
 from utils.logger import get_logger
 
@@ -92,11 +93,12 @@ async def toggle_monitor_stock(code: str, data: ToggleStock):
 @monitor_router.post('/update-kline')
 async def update_kline(data: UpdateKline):
     try:
-        import asyncio
         from services.kline_service import KlineService
 
-        asyncio.create_task(
+        create_task(
             KlineService.batch_update_kline_async(force_update=data.force_update, max_concurrent=3)
+            ,
+            name="manual-kline-update",
         )
         return success_response(message='K线更新任务已启动')
     except Exception as exc:

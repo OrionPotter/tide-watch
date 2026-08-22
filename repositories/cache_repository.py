@@ -138,15 +138,19 @@ class MonitorDataCacheRepository:
 
         async with get_db_conn() as conn:
             # 使用 IN 子句批量查询
-            codes = [pair[0] for pair in code_timeframe_pairs]
-            timeframes = [pair[1] for pair in code_timeframe_pairs]
+            requested_pairs = list(dict.fromkeys(code_timeframe_pairs))
+            codes = [pair[0] for pair in requested_pairs]
+            timeframes = [pair[1] for pair in requested_pairs]
 
             # 查询所有匹配的记录
             rows = await conn.fetch(
                 '''SELECT id, code, timeframe, current_price, ema144, ema188,
                           ema5, ema10, ema20, ema30, ema60, ema7, ema21, ema42, eps_forecast, created_at
                    FROM monitor_data_cache
-                   WHERE code = ANY($1) AND timeframe = ANY($2)
+                   WHERE (code, timeframe) IN (
+                       SELECT code, timeframe
+                       FROM UNNEST($1::text[], $2::text[]) AS requested(code, timeframe)
+                   )
                    ORDER BY code, timeframe, created_at DESC''',
                 codes, timeframes
             )

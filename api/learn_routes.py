@@ -1,18 +1,16 @@
 import json
-from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
 from utils.api_helpers import current_timestamp, success_response
 from utils.logger import get_logger
+from utils.paths import ARTICLES_DIR, LEARN_INDEX_PATH
 
 logger = get_logger('learn_routes')
 learn_router = APIRouter()
-
-LEARN_DIR = Path('learn')
-ARTICLES_DIR = LEARN_DIR / 'articles'
-INDEX_PATH = LEARN_DIR / 'index.json'
-
+# Kept as module-level aliases for callers/tests that override the content root.
+LEARN_DIR = LEARN_INDEX_PATH.parent
+INDEX_PATH = LEARN_INDEX_PATH
 
 def load_learn_index() -> list[dict]:
     if not INDEX_PATH.exists():

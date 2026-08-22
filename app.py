@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from api.router_registry import register_api_routers
 from utils.db import DatabaseUnavailableError, close_db_pool, init_db_pool
 from utils.logger import get_logger
+from utils.paths import STATIC_DIR
 from utils.template_renderer import render_page
 
 load_dotenv()
@@ -30,6 +31,7 @@ async def lifespan(app: FastAPI):
     start_background_tasks()
 
     from services.scheduler_service import SchedulerService
+    from services.background_task_service import shutdown as shutdown_background_tasks
 
     SchedulerService.start()
 
@@ -56,6 +58,7 @@ async def lifespan(app: FastAPI):
     yield
 
     SchedulerService.shutdown()
+    await shutdown_background_tasks()
     await close_db_pool()
     logger.info('数据库连接池已关闭')
 
@@ -82,11 +85,15 @@ def register_page_routes(app: FastAPI) -> None:
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
-    app.mount('/static', StaticFiles(directory='static'), name='static')
+    app.mount('/static', StaticFiles(directory=str(STATIC_DIR)), name='static')
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=['*'],
-        allow_credentials=True,
+        allow_origins=[
+            origin.strip()
+            for origin in os.getenv('CORS_ORIGINS', 'http://localhost:5173').split(',')
+            if origin.strip()
+        ],
+        allow_credentials=os.getenv('CORS_ALLOW_CREDENTIALS', 'false').lower() == 'true',
         allow_methods=['*'],
         allow_headers=['*'],
     )

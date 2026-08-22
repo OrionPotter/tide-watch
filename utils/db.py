@@ -3,16 +3,18 @@ from contextlib import asynccontextmanager, contextmanager
 
 import asyncpg
 from asyncpg import PostgresError
+from dotenv import load_dotenv
 
 from utils.logger import get_logger
 
+load_dotenv()
 logger = get_logger('db')
 
 PG_HOST = os.getenv('PG_HOST', 'localhost')
 PG_PORT = os.getenv('PG_PORT', '5432')
 PG_DATABASE = os.getenv('PG_DATABASE', 'tidewatch')
 PG_USER = os.getenv('PG_USER', 'postgres')
-PG_PASSWORD = os.getenv('PG_PASSWORD', 'tidewatch990')
+PG_PASSWORD = os.getenv('PG_PASSWORD')
 PG_MIN_CONN = int(os.getenv('PG_MIN_CONN', '5'))
 PG_MAX_CONN = int(os.getenv('PG_MAX_CONN', '50'))
 
@@ -27,6 +29,8 @@ async def init_db_pool():
     """Initialize the async PostgreSQL pool."""
     global _pool
     if _pool is None:
+        if not PG_PASSWORD:
+            raise DatabaseUnavailableError("PG_PASSWORD is not configured")
         try:
             _pool = await asyncpg.create_pool(
                 host=PG_HOST,
