@@ -6,7 +6,6 @@ from schemas.admin import (
     ToggleEnabled,
 )
 from schemas.analysis import AnalysisRequest
-from schemas.custom_portfolio import CustomHoldingCreate, CustomPortfolioCreate
 from schemas.monitor import MonitorStockCreate, MonitorStockUpdate, ToggleStock, UpdateKline
 from schemas.portfolio import PortfolioStockCreate, PortfolioStockUpdate
 from schemas.tools import CalculateCostRequest, ExportKlineRequest, Position
@@ -22,8 +21,6 @@ __all__ = [
     'AnalysisRequest',
     'ToggleStock',
     'UpdateKline',
-    'CustomHoldingCreate',
-    'CustomPortfolioCreate',
     'PortfolioStockCreate',
     'PortfolioStockUpdate',
     'CalculateCostRequest',

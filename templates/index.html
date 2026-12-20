@@ -23,7 +23,6 @@
                 <a class="nav-chip is-active" href="/">首页</a>
                 <a class="nav-chip" href="/monitor">监控</a>
                 <a class="nav-chip" href="/tools">工具</a>
-                <a class="nav-chip" href="/portfolios">组合</a>
                 <a class="nav-chip" href="/analysis">分析</a>
                 <a class="nav-chip" href="/recaps">复盘</a>
                 <a class="nav-chip" href="/learn">学习</a>
@@ -221,8 +220,8 @@
                 profitValue.textContent = formatSignedCurrency(summary.profit);
                 profitValue.className = `metric-value mono ${valueToneClass(summary.profit)}`;
 
-                document.getElementById('dividend-value').textContent = formatCurrency(summary.annual_dividend);
-                document.getElementById('dividend-yield').textContent = formatPercent(dividendYield);
+                document.getElementById('dividend-value').textContent = summary.dividend_complete === false ? '暂无完整数据' : formatCurrency(summary.annual_dividend);
+                document.getElementById('dividend-yield').textContent = summary.dividend_complete === false ? '—' : formatPercent(dividendYield);
                 document.getElementById('update-time').textContent = `最后更新：${result.timestamp}`;
 
                 renderFocusCards(data.focus_stocks || []);
@@ -283,7 +282,7 @@
                     <td class="text-end mono cell-num">${formatCurrency(row.current_price)}</td>
                     <td class="text-end mono cell-num">${formatCurrency(row.cost_price)}</td>
                     <td class="text-end mono cell-num">${Number(row.shares ?? 0).toLocaleString('zh-CN')}</td>
-                    <td class="text-end mono cell-num">${formatDisplayPercent(row.dividend_yield)}</td>
+                    <td class="text-end mono cell-num">${row.dividend_available === false ? '—' : formatDisplayPercent(row.dividend_yield)}</td>
                     <td class="text-end mono cell-num">${formatCurrency(row.market_value)}</td>
                     <td class="text-end mono cell-num ${valueToneClass(row.profit)}">${formatSignedCurrency(row.profit)}</td>
                 </tr>

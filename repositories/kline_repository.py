@@ -17,7 +17,7 @@ class KlineRepository:
             try:
                 insert_data = [
                     (code, row['日期'].strftime('%Y-%m-%d'), row['开盘'], row['收盘'],
-                     row['最高'], row['最低'], 0, row.get('amount', 0))
+                     row['最高'], row['最低'], int(row.get('volume', 0)), row.get('amount', 0))
                     for _, row in kline_data.iterrows()
                 ]
                 
@@ -64,7 +64,7 @@ class KlineRepository:
                     
                     insert_data = [
                         (code, row['日期'].strftime('%Y-%m-%d'), row['开盘'], row['收盘'],
-                         row['最高'], row['最低'], 0, row.get('amount', 0))
+                         row['最高'], row['最低'], int(row.get('volume', 0)), row.get('amount', 0))
                         for _, row in df.iterrows()
                     ]
                     all_insert_data.extend(insert_data)

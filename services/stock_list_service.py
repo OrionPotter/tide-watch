@@ -1,4 +1,5 @@
-﻿import akshare as ak
+import asyncio
+import akshare as ak
 from datetime import datetime
 
 from repositories.stock_list_repository import StockListRepository
@@ -16,7 +17,12 @@ class StockListService:
     def fetch_stock_list_from_akshare():
         logger.info('开始从 akshare 获取沪深京 A 股列表')
         try:
-            df = ak.stock_zh_a_spot_em()
+            try:
+                df = ak.stock_info_a_code_name().rename(columns={"code":"代码","name":"名称"})
+                if df.empty or not {"代码","名称"}.issubset(df):
+                    raise ValueError("代码表为空或格式异常")
+            except Exception:
+                df = ak.stock_zh_a_spot_em()
             stock_list = df[['代码', '名称']].copy()
             stock_list.columns = ['code', 'name']
             result = stock_list.to_dict('records')
@@ -30,7 +36,7 @@ class StockListService:
     async def update_stock_list_async():
         logger.info('开始更新股票列表')
         start_time = datetime.now()
-        stock_list = StockListService.fetch_stock_list_from_akshare()
+        stock_list = await asyncio.to_thread(StockListService.fetch_stock_list_from_akshare)
         if stock_list is None:
             logger.error('获取股票列表失败，更新终止')
             return False, '获取股票列表失败'

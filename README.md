@@ -1,10 +1,9 @@
 # Tidewatch
 
-Tidewatch 是一个基于 FastAPI 的股票观察、监控与组合管理项目，围绕以下几个核心场景构建：
+Tidewatch 是一个基于 FastAPI 的股票观察、监控与持仓管理项目，围绕以下几个核心场景构建：
 
 - 持仓管理：维护当前持仓、成本、估值与盈亏
 - 监控看板：对监控股票做估值、趋势、技术状态与动作标签判断
-- 自定义组合：按组合维度管理多套持仓，并进入详情页查看持仓明细
 - 复盘与分析：记录交易复盘，生成价格行为分析报告
 - 数据工具：提供 K 线更新、导出、成本计算、股票列表维护等操作
 
@@ -18,10 +17,6 @@ Tidewatch 是一个基于 FastAPI 的股票观察、监控与组合管理项目�
   - 汇总监控股票的估值、趋势、技术状态、动作标签和评分
   - 支持按全部、持仓、接近买点、风险筛选
   - 支持触发 K 线更新
-- 自定义组合
-  - 组合列表页展示组合级别概览信息
-  - 组合详情页展示持仓明细，并支持增删持仓
-  - 支持创建和删除组合
 - 分析与复盘
   - 分析报告列表、详情、创建、删除
   - 复盘记录列表、详情、创建、编辑、删除
@@ -74,8 +69,6 @@ Tidewatch/
 - `/`：首页
 - `/monitor`：监控页
 - `/tools`：工具页
-- `/portfolios`：组合列表页
-- `/portfolios/{portfolio_id}`：组合详情页
 - `/analysis`：分析列表页
 - `/analysis/new`：新建分析页
 - `/analysis/{report_id}`：分析详情页
@@ -94,7 +87,6 @@ Tidewatch/
 - `/api/recaps`
 - `/api/learn`
 - `/api/portfolio`
-- `/api/portfolios`
 - `/api/monitor`
 - `/api/admin`
 - `/api/tools`
@@ -106,6 +98,7 @@ Tidewatch/
 
 ```env
 AKSHARE_TOKEN=your_akshare_token_here
+HITHINK_FINANCE_API_KEY=your_hithink_api_key_here
 
 PG_HOST=localhost
 PG_PORT=5432
@@ -123,6 +116,7 @@ AUTO_UPDATE_INDUSTRY_BOARD=true
 说明：
 
 - `AKSHARE_TOKEN`：用于部分数据抓取
+- `HITHINK_FINANCE_API_KEY`：同花顺金融数据服务 API Key；配置后优先用于实时行情，未配置时使用 AKShare 和腾讯行情回退
 - `PG_*`：PostgreSQL 连接配置
 - `AUTO_UPDATE_KLINE`：启动时和定时任务是否自动更新 K 线
 - `UPDATE_ALL_STOCKS`：K 线更新时是否更新全部股票
@@ -141,7 +135,6 @@ AUTO_UPDATE_INDUSTRY_BOARD=true
 - `stock_kline_data`
 - `kline_update_log`
 - `stock_list`
-- `custom_portfolios` 相关表
 - `analysis` / `recaps` 相关表
 
 如果你的本地库结构早于当前版本，建议先对照 SQL 脚本确认表结构是否一致。
@@ -193,7 +186,6 @@ pytest
 - recaps
 - learn
 - portfolio
-- portfolios
 - monitor
 - admin
 - tools
@@ -239,5 +231,4 @@ pytest
 
 ## 说明
 
-- 组合列表页当前只展示组合级别汇总信息，具体持仓操作放在组合详情页。
 - 项目中仍有少量历史文案或编码问题，后续可以继续逐步清理。

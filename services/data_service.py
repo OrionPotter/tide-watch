@@ -1,4 +1,4 @@
-﻿import akshare as ak
+﻿from services import ths_market
 import pandas as pd
 from datetime import datetime, timedelta
 import os
@@ -52,7 +52,7 @@ class DataService:
             loop = asyncio.get_event_loop()
             df = await loop.run_in_executor(
                 None,
-                lambda: ak.stock_zh_a_hist_tx(symbol=symbol, start_date='20200101', end_date='20500101', adjust='qfq')
+                lambda: ths_market.history(symbol, start_date='20200101', end_date='20500101')
             )
 
             if df is None or df.empty:

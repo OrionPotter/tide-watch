@@ -274,6 +274,16 @@ class PriceActionService:
 
     @staticmethod
     def _fetch_kline_sync(code: str, count: int, period: str) -> dict | None:
+        from services import ths_market
+        try:
+            frame = ths_market.analysis(code, period, count + PriceActionService.EMA_WARMUP)
+            try:
+                _, name = ths_market.quote(code)
+            except Exception:
+                name = code
+            return PriceActionService._build_analysis_payload(frame, code, name, period, count)
+        except Exception as exc:
+            logger.warning("同花顺分析行情不可用，回退东方财富 (%s)", type(exc).__name__)
         session = PriceActionService._build_session()
         raw_code = PriceActionService._strip_prefix(code)
         fetch_count = count + PriceActionService.EMA_WARMUP

@@ -1,4 +1,4 @@
-import akshare as ak
+from services import ths_market
 import pandas as pd
 from datetime import datetime, timedelta
 import os
@@ -58,7 +58,7 @@ class KlineService:
             
             end_date = datetime.now().strftime('%Y%m%d')
             
-            if start_date >= end_date:
+            if start_date > end_date:
                 return True, code, None
             
             # 在线程池中执行阻塞的 akshare 调用，添加120秒超时
@@ -66,7 +66,7 @@ class KlineService:
             df = await asyncio.wait_for(
                 loop.run_in_executor(
                     None, 
-                    lambda: ak.stock_zh_a_hist_tx(symbol=symbol, start_date=start_date, end_date=end_date, adjust="qfq")
+                    lambda: ths_market.history(symbol, start_date=start_date, end_date=end_date)
                 ),
                 timeout=120
             )
