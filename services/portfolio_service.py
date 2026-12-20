@@ -239,7 +239,21 @@ class PortfolioService:
         stock_codes = [stock.code for stock in stocks]
         logger.info(f"开始获取 {len(stock_codes)} 只股票的实时价格")
 
-        tasks = [PortfolioService._fetch_stock_price(code) for code in stock_codes]
+        from services.dividends import dividend_ttm
+        limit = asyncio.Semaphore(5)
+
+        async def holding_quote(code):
+            _, price, dividend, rate = await PortfolioService._fetch_stock_price(code)
+            if price and price > 0:
+                try:
+                    async with limit:
+                        dividend = await asyncio.to_thread(dividend_ttm, code)
+                    rate = dividend / price * 100
+                except Exception as exc:
+                    logger.warning("分红明细 %s 获取失败 (%s)", code, type(exc).__name__)
+            return code, price, dividend, rate
+
+        tasks = [holding_quote(code) for code in stock_codes]
         results = await asyncio.gather(*tasks, return_exceptions=True)
         results = [
             (None, None, None, None) if isinstance(result, Exception) else result
