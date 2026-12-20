@@ -277,7 +277,7 @@ class PortfolioService:
         stocks = await StockRepository.get_all()
         if not stocks:
             logger.warning("投资组合为空")
-            return [], {'market_value': 0, 'profit':  0, 'annual_dividend': 0}
+            return [], {'market_value': 0, 'profit': 0, 'annual_dividend': 0, 'cost_dividend_yield': None}
 
         stock_codes = [stock.code for stock in stocks]
         logger.info(f"开始获取 {len(stock_codes)} 只股票的实时价格")
@@ -323,12 +323,21 @@ class PortfolioService:
             }
             row['annual_dividend_income'] = round(row['dividend_per_share'] * shares, 2)
 
+            row['cost_dividend_yield'] = (
+                round(row['dividend_per_share'] / cost_price * 100, 2)
+                if row['dividend_available'] and cost_price > 0 else None
+            )
             rows.append(row)
             total['market_value'] += row['market_value']
             total['profit'] += row['profit']
             total['annual_dividend'] += row['annual_dividend_income']
 
         total['dividend_complete'] = all(row['dividend_available'] for row in rows)
+        total_cost = sum(row['cost_price'] * row['shares'] for row in rows)
+        total['cost_dividend_yield'] = (
+            round(total['annual_dividend'] / total_cost * 100, 2)
+            if total['dividend_complete'] and total_cost > 0 else None
+        )
         # 计算总股息率：每年分红金额总计 / 总市值总计
         if total['market_value'] > 0:
             total['dividend_yield'] = round(total['annual_dividend'] / total['market_value'] * 100, 2)

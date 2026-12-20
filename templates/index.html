@@ -52,6 +52,11 @@
                     <div class="metric-value mono" id="dividend-yield">-</div>
                     <div class="metric-sub">近12个月股息 / 总市值</div>
                 </div>
+                <div class="metric-card">
+                    <div class="metric-label">成本股息率</div>
+                    <div class="metric-value mono" id="cost-dividend-yield">-</div>
+                    <div class="metric-sub">近12个月股息 / 持仓总成本</div>
+                </div>
             </div>
         </section>
 
@@ -85,12 +90,13 @@
                             <th class="text-end">成本</th>
                             <th class="text-end">股数</th>
                             <th class="text-end">股息率</th>
+                            <th class="text-end">成本股息率</th>
                             <th class="text-end">市值</th>
                             <th class="text-end">盈亏</th>
                         </tr>
                     </thead>
                     <tbody id="portfolio-body">
-                        <tr><td colspan="7" class="empty-state-table">正在加载持仓数据...</td></tr>
+                        <tr><td colspan="8" class="empty-state-table">正在加载持仓数据...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -222,6 +228,8 @@
 
                 document.getElementById('dividend-value').textContent = summary.dividend_complete === false ? '暂无完整数据' : formatCurrency(summary.annual_dividend);
                 document.getElementById('dividend-yield').textContent = summary.dividend_complete === false ? '—' : formatPercent(dividendYield);
+                document.getElementById('cost-dividend-yield').textContent =
+                    summary.cost_dividend_yield == null ? '—' : formatDisplayPercent(summary.cost_dividend_yield);
                 document.getElementById('update-time').textContent = `最后更新：${result.timestamp}`;
 
                 renderFocusCards(data.focus_stocks || []);
@@ -229,7 +237,7 @@
             } catch (error) {
                 console.error(error);
                 document.getElementById('focus-cards').innerHTML = emptyState('首页数据加载失败', '请检查接口状态后重试。');
-                document.getElementById('portfolio-body').innerHTML = '<tr><td colspan="7" class="empty-state-table">持仓数据加载失败，请稍后重试。</td></tr>';
+                document.getElementById('portfolio-body').innerHTML = '<tr><td colspan="8" class="empty-state-table">持仓数据加载失败，请稍后重试。</td></tr>';
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = '刷新数据';
@@ -269,7 +277,7 @@
         function renderPortfolio(items) {
             const tbody = document.getElementById('portfolio-body');
             if (!items.length) {
-                tbody.innerHTML = '<tr><td colspan="7" class="empty-state-table">暂无持仓数据，添加持仓后会在这里展示。</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8" class="empty-state-table">暂无持仓数据，添加持仓后会在这里展示。</td></tr>';
                 return;
             }
 
@@ -283,6 +291,7 @@
                     <td class="text-end mono cell-num">${formatCurrency(row.cost_price)}</td>
                     <td class="text-end mono cell-num">${Number(row.shares ?? 0).toLocaleString('zh-CN')}</td>
                     <td class="text-end mono cell-num">${row.dividend_available === false ? '—' : formatDisplayPercent(row.dividend_yield)}</td>
+                    <td class="text-end mono cell-num">${row.cost_dividend_yield == null ? '—' : formatDisplayPercent(row.cost_dividend_yield)}</td>
                     <td class="text-end mono cell-num">${formatCurrency(row.market_value)}</td>
                     <td class="text-end mono cell-num ${valueToneClass(row.profit)}">${formatSignedCurrency(row.profit)}</td>
                 </tr>
