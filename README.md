@@ -1,238 +1,149 @@
 # Tidewatch
 
-Tidewatch 是一个基于 FastAPI 的股票观察、监控与持仓管理项目，围绕以下几个核心场景构建：
+Tidewatch 是一款面向个人投资者的 A 股持仓和行情监控工具。你可以在首页查看持仓盈亏和股息，在监控看板跟踪估值与趋势，再用 K 线分析和交易复盘记录自己的判断。
 
-- 持仓管理：维护当前持仓、成本、估值与盈亏
-- 监控看板：对监控股票做估值、趋势、技术状态与动作标签判断
-- 复盘与分析：记录交易复盘，生成价格行为分析报告
-- 数据工具：提供 K 线更新、导出、成本计算、股票列表维护等操作
+基于 Python 3.13、FastAPI、PostgreSQL 和 Jinja2 构建。页面由服务端渲染，无需单独启动前端项目。
 
-## 当前功能
+## 快速开始
 
-- 首页仪表盘
-  - 展示总市值、累计盈亏、年度股息、股息率
-  - 展示重点股票
-  - 展示持仓预览
-- 监控看板
-  - 汇总监控股票的估值、趋势、技术状态、动作标签和评分
-  - 支持按全部、持仓、接近买点、风险筛选
-  - 支持触发 K 线更新
-- 分析与复盘
-  - 分析报告列表、详情、创建、删除
-  - 复盘记录列表、详情、创建、编辑、删除
-- 学习页面
-  - 学习文章列表
-  - 文章详情读取本地 Markdown 内容
-- 管理后台
-  - 管理持仓
-  - 管理监控股票
-  - 管理股票列表
-- 工具页
-  - 成本计算
-  - K 线导出
-- 定时任务
-  - 自动更新 K 线
-  - 自动更新股票列表
+准备好 **Python 3.13、uv 和 PostgreSQL**。以下命令在仓库根目录执行，数据库示例使用本机 PostgreSQL 的 `postgres` 用户。
 
-## 技术栈
+### 1. 安装依赖
 
-- Python 3.10+
-- FastAPI
-- Uvicorn
-- PostgreSQL
-- asyncpg / psycopg2-binary
-- Jinja2
-- APScheduler
-- pandas / akshare / aiohttp
-
-## 项目结构
-
-```text
-Tidewatch/
-├─ api/                 # API 路由
-├─ models/              # 数据模型
-├─ repositories/        # 数据访问层
-├─ schemas/             # 请求/响应 schema
-├─ services/            # 业务逻辑
-├─ sql/                 # PostgreSQL 初始化脚本
-├─ static/              # 静态资源
-├─ templates/           # 页面模板
-├─ test/                # pytest 测试
-├─ utils/               # 公共工具
-├─ learn/               # 学习文章与索引
-├─ app.py               # 应用入口
-└─ requirements.txt
+```bash
+uv sync --python 3.13
 ```
 
-## 页面路由
+依赖声明见 [pyproject.toml](pyproject.toml)。首次安装需要联网。若锁文件与依赖声明不同步，`uv sync` 会更新 `uv.lock`。
 
-- `/`：首页
-- `/monitor`：监控页
-- `/tools`：工具页
-- `/analysis`：分析列表页
-- `/analysis/new`：新建分析页
-- `/analysis/{report_id}`：分析详情页
-- `/recaps`：复盘列表页
-- `/recaps/new`：新建复盘页
-- `/recaps/{record_id}`：复盘详情页
-- `/recaps/{record_id}/edit`：复盘编辑页
-- `/learn`：学习列表页
-- `/learn/{slug}`：学习详情页
-- `/admin`：管理后台
+### 2. 配置数据库连接
 
-## API 路由
+复制 [.env.example](.env.example) 为 `.env`。已有配置时跳过复制，避免覆盖密码和密钥。
 
-- `/api/dashboard`
-- `/api/analysis`
-- `/api/recaps`
-- `/api/learn`
-- `/api/portfolio`
-- `/api/monitor`
-- `/api/admin`
-- `/api/tools`
-- `/api/stock-list`
+```bash
+# Git Bash / macOS / Linux
+cp -n .env.example .env
+```
 
-## 环境变量
+```powershell
+# Windows PowerShell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
 
-参考 [.env.example](/C:/Users/86158/Desktop/Tidewatch/.env.example)：
+编辑 `.env`，填写实际连接信息。未使用的可选密钥请留空，不要将 `.env` 提交到仓库。
 
-```env
-AKSHARE_TOKEN=your_akshare_token_here
-HITHINK_FINANCE_API_KEY=your_hithink_api_key_here
-
+```dotenv
 PG_HOST=localhost
 PG_PORT=5432
-PG_DATABASE=xxxx
+PG_DATABASE=tidewatch
 PG_USER=postgres
-PG_PASSWORD=xxxx
-
-AUTO_UPDATE_KLINE=true
-UPDATE_ALL_STOCKS=false
-KLINE_UPDATE_CONCURRENT=50
-AUTO_UPDATE_STOCK_LIST=true
-AUTO_UPDATE_INDUSTRY_BOARD=true
+PG_PASSWORD=替换为数据库密码
 ```
 
-说明：
+### 3. 初始化新数据库
 
-- `AKSHARE_TOKEN`：用于部分数据抓取
-- `HITHINK_FINANCE_API_KEY`：同花顺金融数据服务 API Key；配置后优先用于实时行情，未配置时使用 AKShare 和腾讯行情回退
-- `PG_*`：PostgreSQL 连接配置
-- `AUTO_UPDATE_KLINE`：启动时和定时任务是否自动更新 K 线
-- `UPDATE_ALL_STOCKS`：K 线更新时是否更新全部股票
-- `KLINE_UPDATE_CONCURRENT`：K 线更新并发数
-- `AUTO_UPDATE_STOCK_LIST`：是否自动更新股票列表
-
-## 数据库初始化
-
-初始化脚本位于 [sql/init_postgres.sql](/C:/Users/86158/Desktop/Tidewatch/sql/init_postgres.sql)。
-
-当前核心表包括：
-
-- `portfolio`
-- `monitor_stocks`
-- `monitor_data_cache`
-- `stock_kline_data`
-- `kline_update_log`
-- `stock_list`
-- `analysis` / `recaps` 相关表
-
-如果你的本地库结构早于当前版本，建议先对照 SQL 脚本确认表结构是否一致。
-
-## 本地运行
-
-1. 安装依赖
+确认 PostgreSQL 已启动，且 `createdb`、`psql` 可用。如果上一步修改了连接信息，请同步调整命令参数。
 
 ```bash
-pip install -r requirements.txt
+createdb -h localhost -p 5432 -U postgres tidewatch
+psql -h localhost -p 5432 -U postgres -d tidewatch -v ON_ERROR_STOP=1 -f sql/init_postgres.sql
 ```
 
-2. 配置环境变量
+[初始化脚本](sql/init_postgres.sql)会创建表、索引、触发器和视图，并写入**示例持仓和监控股票**。已有数据库请先备份、核对表结构，避免重复导入示例数据。
+
+### 4. 启动服务
 
 ```bash
-copy .env.example .env
+uv run python app.py
 ```
 
-然后按实际环境填写数据库和 token。
+已激活项目虚拟环境时也可以执行 `python app.py`。打开 [首页](http://localhost:5000/) 或 [API 文档](http://localhost:5000/docs)。首次使用建议先进入「数据管理」核对示例持仓，再到「监控」更新 K 线。
 
-3. 初始化数据库
+> 默认监听 `0.0.0.0:5000`，同一网络的其他设备可能访问管理接口。请只在可信网络运行。若只允许本机访问，可改用 `uv run uvicorn app:app --host 127.0.0.1 --port 5000`。
 
-执行 [sql/init_postgres.sql](/C:/Users/86158/Desktop/Tidewatch/sql/init_postgres.sql)。
+## 页面与功能
 
-4. 启动服务
+| 导航 | 地址 | 用途 |
+| --- | --- | --- |
+| 首页 | `/` | 浏览五项持仓指标、重点股票和持仓预览 |
+| 监控 | `/monitor` | 筛选持仓、接近买点或风险股票，查看估值、均线、趋势和评分 |
+| 工具 | `/tools` | 按股数加权计算买入成本，按日期导出 CSV 或 Excel 格式的 K 线 |
+| 分析 | `/analysis` | 创建并查看日线、周线或月线价格行为报告 |
+| 复盘 | `/recaps` | 新建、编辑和回顾交易记录 |
+| 学习 | `/learn` | 阅读 [learn](learn/) 目录中的 Markdown 文章 |
+| 数据管理 | `/admin` | 维护持仓、监控股票和股票列表 |
+
+全站使用[共享导航](templates/_navigation.html)，手机端点击右上角菜单切换页面。首页持仓预览中，盈利显示红色，亏损显示绿色，持平显示灰色。
+
+## 首页指标怎么算
+
+| 指标 | 计算方法 |
+| --- | --- |
+| 总市值 | 各股票现价 × 持股数，再求和 |
+| 累计盈亏 | 各股票（现价 − 持仓成本价）× 持股数，再求和。仅反映当前持仓的浮动盈亏 |
+| 近 12 个月股息 | 各股票近 12 个月每股税前现金分红 × 当前持股数，再求和 |
+| 股息率 | 近 12 个月股息 ÷ 总市值 × 100% |
+| 成本股息率 | 近 12 个月股息 ÷ 持仓总成本 × 100% |
+
+例如，持有 1,000 股，成本价 10 元、现价 12 元，过去 12 个月每股派息 0.60 元，则估算股息为 600 元，股息率为 5%，成本股息率为 6%。
+
+- 分红按除息日统计，只计入已实施的现金分红。按当前股数测算的金额可能与账户实际到账金额不同。
+- 分红明细不完整时，首页会提示数据缺失。持仓总成本不大于零时不显示成本股息率。
+- 获取不到现价时，持仓估值会暂用成本价。排查异常盈亏时请同时检查行情日志。
+
+## 数据来源与更新
+
+| 数据 | 获取方式 |
+| --- | --- |
+| 持仓报价 | 有密钥时优先请求配置的快照服务，随后依次尝试同花顺网页行情、腾讯行情和 AKShare 东方财富快照 |
+| 历史 K 线 | [同花顺前复权日线](services/ths_market.py)，失败时回退腾讯 |
+| 现金分红 | [同花顺分红明细](services/dividends.py)，按小时缓存 |
+| EPS 预测 | 通过 AKShare 获取同花顺盈利预测 |
+| A 股列表 | 优先使用 AKShare 股票代码表，失败时回退东方财富行情列表 |
+| 价格行为分析 | 优先使用数据库中的 K 线，可选开启联网回退 |
+
+**首页缓存**由[快照服务](api/dashboard_routes.py)管理。服务启动时预加载首页，30 秒内复用快照。超过 30 秒但不足 5 分钟时，先显示上次结果及时间，再在后台更新。快照达到 5 分钟后，请求会等待更新完成。点击「刷新数据」可跳过首页快照和持仓报价缓存，分红明细仍有独立缓存。
+
+**监控规则**由[监控服务](services/monitor_service.py)和[评分服务](services/monitor_scoring_service.py)实现。估值参考 EPS 预测与配置的市盈率区间，技术状态参考 EMA144 和 EMA188，趋势按相应周期的均线排列判断。外部数据可能延迟或缺失，评分和动作标签仅供研究参考。
+
+## 运行配置
+
+以下选项可写入 `.env`，修改后重启服务。定时任务按调度器时区执行。
+
+| 变量 | 作用 |
+| --- | --- |
+| `TIDEWATCH_PORT` | `python app.py` 的监听端口，默认 `5000` |
+| `TIDEWATCH_RELOAD` | 默认 `true`。保存 Python 源码后自动重载，部署时建议关闭 |
+| `AUTO_UPDATE_KLINE` | 启动时及每天 15:05 更新 K 线 |
+| `UPDATE_ALL_STOCKS` | 设为 `true` 时更新全市场 K 线，首次运行建议保留 `false` |
+| `KLINE_UPDATE_CONCURRENT` | K 线请求并发数，超时或限流时可调低 |
+| `AUTO_UPDATE_STOCK_LIST` | 每天 12:00 更新股票列表 |
+| `HITHINK_FINANCE_API_KEY` | 可选报价服务密钥，未配置时跳过该服务 |
+| `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_API_STYLE` | 生成分析报告时使用的模型接口配置 |
+| `ANALYSIS_ALLOW_NETWORK_FALLBACK` | 本地 K 线不足时是否允许分析模块联网获取行情 |
+
+修改 HTML、CSS 或 JavaScript 后刷新浏览器即可。Python 自动重载会中断正在执行的任务，并重新执行启动任务。开发期间可将 `AUTO_UPDATE_KLINE` 设为 `false`，避免频繁触发更新。
+
+## 常见问题
+
+- **提示 WinError 10048**：端口已被占用。先访问 [localhost:5000](http://localhost:5000/) 检查是否已有实例运行。可在原终端按 Ctrl+C 停止旧实例，或修改 `TIDEWATCH_PORT`。
+- **页面能打开但没有持仓**：检查启动日志中的数据库连接状态、`PG_*` 配置及初始化脚本执行结果。数据库不可用时服务仍可能以降级模式启动。
+- **分析报告缺少行情**：先更新对应股票的 K 线，再检查联网回退和模型配置。若需同步本地分析规则，请核对[分析服务](services/price_action_service.py)中的 `SKILL_ROOT` 路径。
+
+## 开发与测试
+
+测试使用 FastAPI 的 `TestClient`。当前项目未直接声明 `httpx`，可在测试命令中临时补充兼容版本。
 
 ```bash
-python app.py
+uv run --with "httpx==0.27.2" python -m pytest tests
 ```
 
-本地启动默认监听项目中的 Python 文件，保存后服务会自动重载。重载期间正在执行的后台任务可能中断，启动任务会重新运行。修改 HTML、CSS 或 JavaScript 后刷新浏览器即可。
-
-生产部署请在环境变量或 `.env` 中设置 `TIDEWATCH_RELOAD=false`。可用 `TIDEWATCH_PORT` 修改端口，默认 5000。修改启动参数或环境变量后需要重新启动。
-
-默认访问地址：
-
-```text
-http://localhost:5000
-```
-
-## 测试
-
-运行测试：
-
-```bash
-pytest
-```
-
-当前测试已覆盖主要服务端暴露接口，包括：
-
-- dashboard
-- analysis
-- recaps
-- learn
-- portfolio
-- monitor
-- admin
-- tools
-- stock-list
-
-最近一次补齐后，接口测试已覆盖主要成功路径、常见失败路径与部分边界分支。
-
-## 首页说明
-
-首页当前保留两块主要内容：
-
-- 今日重点股票
-- 持仓预览
-
-顶部指标说明：
-
-- 总市值：当前持仓总估值
-- 累计盈亏：按最新价格估算
-- 年度股息：按当前持仓测算
-- 股息率：`年度股息 / 总市值`
-
-## 监控规则摘要
-
-监控页的估值、趋势、技术、动作标签、风险等级由 [services/monitor_service.py](/C:/Users/86158/Desktop/Tidewatch/services/monitor_service.py) 和 [services/monitor_scoring_service.py](/C:/Users/86158/Desktop/Tidewatch/services/monitor_scoring_service.py) 共同决定。
-
-核心规则摘要：
-
-- `valuation_status`
-  - 现价低于合理下限：`低估`
-  - 现价高于合理上限：`高估`
-  - 否则：`正常`
-- `technical_status`
-  - 现价低于 `ema144` / `ema188` 下沿：`破位`
-  - 现价落在 `ema144` 与 `ema188` 之间：`加仓`
-  - 否则：`无信号`
-- `trend`
-  - 按不同周期均线排列判断：`多头 / 空头 / 震荡 / 未知`
-- `action_label`
-  - 高风险：`风险`
-  - 高估：`高估谨慎`
-  - 低估且技术为加仓：`可分批`
-  - 技术为加仓，或估值正常/低估且趋势非空头：`接近买点`
-
-## 说明
-
-- 项目中仍有少量历史文案或编码问题，后续可以继续逐步清理。
+| 目录 | 内容 |
+| --- | --- |
+| [api](api/) | [路由注册](api/router_registry.py)与请求处理 |
+| [services](services/) | 行情、估值、持仓、分析和任务调度 |
+| [repositories](repositories/) | PostgreSQL 数据访问 |
+| [models](models/) / [schemas](schemas/) | 数据模型和接口参数 |
+| [templates](templates/) / [static](static/) | Jinja2 页面、样式和浏览器脚本 |
+| [utils](utils/) | 数据库连接、日志和开发服务器 |
+| [tests](tests/) | 接口、行情、分红、收益率和缓存测试 |
