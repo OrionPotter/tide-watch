@@ -11,11 +11,14 @@ dashboard_router = APIRouter()
 
 
 @dashboard_router.get('')
-async def get_dashboard():
+async def get_dashboard(refresh: bool = False):
     logger.info('GET /api/dashboard')
     try:
         monitor_stocks = await MonitorService.get_enriched_monitor_data()
-        data = await DashboardService.get_dashboard_data(monitor_stocks)
+        if refresh:
+            data = await DashboardService.get_dashboard_data(monitor_stocks, refresh=True)
+        else:
+            data = await DashboardService.get_dashboard_data(monitor_stocks)
         return success_response(timestamp=current_timestamp(), data=data, clean_nan=True)
     except Exception as exc:
         logger.error(f'GET /api/dashboard failed: {exc}')

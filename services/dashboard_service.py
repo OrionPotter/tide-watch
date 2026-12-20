@@ -7,8 +7,8 @@ from services.portfolio_service import PortfolioService
 
 class DashboardService:
     @staticmethod
-    async def get_dashboard_data(monitor_stocks: list[dict[str, Any]]) -> dict[str, Any]:
-        portfolio_rows, portfolio_summary = await PortfolioService.get_portfolio_data()
+    async def get_dashboard_data(monitor_stocks: list[dict[str, Any]], refresh: bool = False) -> dict[str, Any]:
+        portfolio_rows, portfolio_summary = await PortfolioService.get_portfolio_data(refresh=refresh)
 
         focus_stocks = sorted(
             [stock for stock in monitor_stocks if stock.get('is_focus')],

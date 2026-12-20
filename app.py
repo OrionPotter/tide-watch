@@ -55,7 +55,18 @@ async def lifespan(app: FastAPI):
             job_id='daily_stock_list_update',
         )
 
+    from services.portfolio_service import PortfolioService
+
+    async def warm_holdings():
+        try:
+            await PortfolioService.get_portfolio_data()
+        except Exception as exc:
+            logger.warning("持仓预加载失败 (%s)", type(exc).__name__)
+
+    warmup = asyncio.create_task(warm_holdings())
     yield
+    warmup.cancel()
+    await asyncio.gather(warmup, return_exceptions=True)
 
     SchedulerService.shutdown()
     await shutdown_background_tasks()

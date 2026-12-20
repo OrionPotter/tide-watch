@@ -198,13 +198,13 @@
             return `<span class="focus-card-change ${toneClass} mono">${segments.join(' ')}</span>`;
         }
 
-        async function loadData() {
+        async function loadData(refresh = false) {
             const btn = document.getElementById('refresh-btn');
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 加载中';
 
             try {
-                const response = await fetch('/api/dashboard');
+                const response = await fetch(refresh === true ? '/api/dashboard?refresh=true' : '/api/dashboard');
                 const result = await response.json();
                 if (result.status !== 'success') throw new Error('加载失败');
 
@@ -290,7 +290,7 @@
         }
 
         document.addEventListener('DOMContentLoaded', loadData);
-        document.getElementById('refresh-btn').addEventListener('click', loadData);
+        document.getElementById('refresh-btn').addEventListener('click', () => loadData(true));
     </script>
 </body>
 </html>
