@@ -7,23 +7,18 @@
     <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.1/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/styles.css" rel="stylesheet">
     <link href="/static/tools.css" rel="stylesheet">
+    <link href="/static/navigation.css" rel="stylesheet">
 </head>
 <body class="tide-page">
+{% set active = "/tools" %}
+{% include "_navigation.html" %}
 <div class="app-shell">
     <section class="hero">
         <div class="hero-head">
             <div class="hero-title"><h1>投资工具箱</h1></div>
             <div class="hero-actions"></div>
         </div>
-        <div class="nav-pills-bar">
-            <a class="nav-chip" href="/">首页</a>
-            <a class="nav-chip" href="/monitor">监控</a>
-            <a class="nav-chip is-active" href="/tools">工具</a>
-            <a class="nav-chip" href="/analysis">分析</a>
-            <a class="nav-chip" href="/recaps">复盘</a>
-            <a class="nav-chip" href="/learn">学习</a>
-            <a class="nav-chip" href="/admin">数据管理</a>
-        </div>
+
     </section>
 
     <main class="tool-grid">

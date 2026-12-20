@@ -6,8 +6,11 @@
     <title>复盘编辑 - Tidewatch</title>
     <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.1/css/bootstrap.min.css" rel="stylesheet">
     <link href="/static/styles.css" rel="stylesheet">
+    <link href="/static/navigation.css" rel="stylesheet">
 </head>
 <body class="tide-page">
+{% set active = "/recaps" %}
+{% include "_navigation.html" %}
 <div class="app-shell">
     <section class="hero">
         <div class="hero-head">
@@ -15,15 +18,7 @@
                 <h1 id="recap-page-title">创建复盘</h1>
             </div>
         </div>
-        <div class="nav-pills-bar">
-            <a class="nav-chip" href="/">首页</a>
-            <a class="nav-chip" href="/monitor">监控</a>
-            <a class="nav-chip" href="/tools">工具</a>
-            <a class="nav-chip" href="/analysis">分析</a>
-            <a class="nav-chip is-active" href="/recaps">复盘</a>
-            <a class="nav-chip" href="/learn">学习</a>
-            <a class="nav-chip" href="/admin">管理</a>
-        </div>
+
     </section>
 
     <section class="surface section section-feature">

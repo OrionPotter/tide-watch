@@ -1,0 +1,92 @@
+.tw-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1010;
+  background: #102037;
+  box-shadow: 0 3px 14px #0f172a16;
+}
+.tw-inner, .tw-brand, #tw-links, #tw-links a, .tw-toggle {
+  display: flex;
+  align-items: center;
+}
+.tw-inner {
+  width: min(1360px, calc(100% - 40px));
+  margin: auto;
+  min-height: 68px;
+  gap: clamp(24px, 5vw, 84px);
+}
+.tw-brand, .tw-brand:hover {
+  gap: 10px;
+  color: white;
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -.6px;
+  text-decoration: none;
+}
+#tw-links { flex: 1; gap: 4px; }
+#tw-links a, .tw-toggle {
+  gap: 8px;
+  padding: 0 clamp(10px, 1.2vw, 20px);
+  height: 40px;
+  border-radius: 9px;
+  color: #ccd6e5;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+#tw-links a:last-child { margin-left: auto; }
+#tw-links a:hover { color: white; background: #ffffff10; }
+#tw-links a[aria-current], .tw-toggle {
+  color: #80f1da;
+  background: #5eead41a;
+  box-shadow: inset 0 0 0 1px #5eead42e;
+}
+.tw-bar :focus-visible { outline: 2px solid #80f1da; outline-offset: 2px; }
+.tw-toggle { display: none; border: none; cursor: pointer; }
+.tw-toggle svg, #tw-links svg {
+  width: 18px; height: 18px;
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.tw-bar ~ .app-shell { margin-top: 22px; }
+.tw-bar ~ .app-shell .hero {
+  background: none;
+  color: #14243b;
+  border: none;
+  box-shadow: none;
+  padding: 0 2px;
+  margin-bottom: 20px;
+  overflow: visible;
+}
+.tw-bar ~ .app-shell .hero::after { display: none; }
+.tw-bar ~ .app-shell .hero-head { align-items: center; flex-wrap: wrap; gap: 12px; }
+.tw-bar ~ .app-shell .hero-title h1 {
+  font-size: clamp(22px, 2vw, 28px);
+  line-height: 1.35;
+  color: #14243b;
+  overflow-wrap: anywhere;
+}
+.tw-bar ~ .app-shell .last-update { color: #52647c; }
+.tw-bar ~ .app-shell .learn-back-link { color: #3655a2; }
+html { scroll-padding-top: 80px; }
+@media (max-width: 950px) {
+  .tw-inner { min-height: 60px; justify-content: space-between; gap: 8px; width: calc(100% - 32px); }
+  .tw-brand { font-size: 18px; }
+  .tw-toggle { display: flex; }
+  #tw-links { display: none; }
+  .tw-toggle[aria-expanded="true"] + #tw-links {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    position: absolute;
+    inset: 100% 0 auto;
+    padding: 8px 16px 16px;
+    max-height: calc(100dvh - 60px);
+    overflow: auto;
+    background: #102037;
+    box-shadow: 0 12px 18px #10203725;
+  }
+  #tw-links a { height: 46px; }
+  #tw-links a:last-child { margin-left: 0; }
+  .tw-bar ~ .app-shell .hero-actions { flex-wrap: wrap; }
+}
