@@ -1359,6 +1359,16 @@ body.modal-open {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.dashboard-home .portfolio-row td.cell-num.status-positive {
+  color: #c62837;
+}
+.dashboard-home .portfolio-row td.cell-num.status-negative {
+  color: #047857;
+}
+.dashboard-home .portfolio-row td.cell-num.status-neutral {
+  color: #64748b;
+  font-weight: 500;
+}
 .dashboard-home .empty-state-table {
   padding: 42px 20px;
   text-align: center;
