@@ -1344,6 +1344,17 @@ body.modal-open {
   font-size: 15px;
   font-weight: 700;
 }
+.dashboard-home .table-modern thead th,
+.dashboard-home .portfolio-row td:first-child {
+  text-align: left;
+  white-space: nowrap;
+  letter-spacing: normal;
+}
+.dashboard-home .table-modern th.text-end,
+.dashboard-home .portfolio-row td.cell-num {
+  text-align: right;
+  padding-inline: 16px;
+}
 .dashboard-home .cell-num {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
