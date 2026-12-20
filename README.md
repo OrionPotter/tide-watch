@@ -165,6 +165,10 @@ copy .env.example .env
 python app.py
 ```
 
+本地启动默认监听项目中的 Python 文件，保存后服务会自动重载。重载期间正在执行的后台任务可能中断，启动任务会重新运行。修改 HTML、CSS 或 JavaScript 后刷新浏览器即可。
+
+生产部署请在环境变量或 `.env` 中设置 `TIDEWATCH_RELOAD=false`。可用 `TIDEWATCH_PORT` 修改端口，默认 5000。修改启动参数或环境变量后需要重新启动。
+
 默认访问地址：
 
 ```text
