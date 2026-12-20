@@ -1,0 +1,65 @@
+.tool-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: start;
+  gap: 22px;
+}
+.tool {
+  --ink: #4338ca;
+  --wash: #eef2ff;
+  min-width: 0;
+  padding: clamp(20px, 2.2vw, 32px);
+  border: 1px solid #dfe6ef;
+  background: white;
+  border-radius: 22px;
+  box-shadow: 0 10px 28px #142e530a;
+  color: #17263e;
+}
+.tool.export { --ink: #08786c; --wash: #def7f1; }
+.tool header, .trade-title, .tool-actions { display: flex; align-items: center; gap: 12px; }
+.tool header { padding-bottom: 21px; margin-bottom: 22px; border-bottom: 1px solid #e6ebf3; }
+.tool svg {
+  flex: none; width: 46px; height: 46px; padding: 11px; border-radius: 14px;
+  background: var(--wash); stroke: var(--ink); fill: none; stroke-width: 1.8; stroke-linecap: round;
+}
+.tool h2 { margin: 0; font-size: 21px; font-weight: 700; }
+.tool p, .tool small, #stock-info { font-size: 13px; color: #596b82; margin: 5px 0 0; }
+#stock-info:empty { display: none; }
+.pair, .trade-line, .figures { display: grid; gap: 14px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.trade-title { margin: 22px 0 10px; min-height: 32px; justify-content: space-between; }
+.trade-line { grid-template-columns: repeat(2,minmax(0,1fr)) 34px; align-items: end; gap: 10px; }
+.trade-line:only-child { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.trade-line:only-child .remove { display: none; }
+.trade-line + .trade-line { margin-top: 14px; }
+.tool label { min-width: 0; font-size: 14px; font-weight: 500; color: #475569; }
+.tool input, .tool select, .tool button {
+  box-sizing: border-box; border: 1px solid #d6dfeb; border-radius: 10px;
+  font: inherit; background: white; color: #182841; height: 44px; padding: 0 12px;
+}
+.tool input, .tool select { display: block; width: 100%; min-width: 0; margin-top: 7px; }
+.tool :focus-visible { outline: 3px solid var(--wash); border-color: var(--ink); }
+.tool button { cursor: pointer; font-size: 14px; font-weight: 600; }
+.tool button:hover { background: var(--wash); }
+.tool .add { background: var(--wash); color: var(--ink); border: none; height: 32px; }
+.tool .remove { padding: 0; font-size: 20px; color: #64748b; }
+.tool .remove:hover { color: #be123c; background: #fff1f2; }
+.tool-actions { margin-top: 26px; justify-content: flex-end; }
+.tool-actions button { padding: 0 24px; }
+.tool .run, .tool .run:hover { background: var(--ink); color: white; border: none; min-width: 140px; }
+.tool button:hover { filter: brightness(.95); }
+.tool button:disabled { opacity: .6; cursor: wait; }
+#result-container, #export-result { margin-top: 20px; }
+#result-container { padding: 18px; background: var(--wash); border-radius: 14px; overflow-wrap: anywhere; }
+.figures { grid-template-columns: repeat(3,1fr); margin-top: 12px; color: #52647c; font-size: 13px; }
+.figures b { display: block; color: #162843; font-size: 18px; font-variant-numeric: tabular-nums; }
+#result-cost { color: var(--ink); }
+@media(max-width: 960px) { .tool-grid { grid-template-columns: minmax(0,1fr); } }
+@media(max-width: 520px) {
+  .tool { padding: 16px; }
+  .tool header { align-items: flex-start; }
+  .tool .pair, .figures { grid-template-columns: 1fr; }
+  .figures b { display: inline; float: right; }
+  .tool label { font-size: 13px; }
+  .tool input { padding: 0 6px; }
+  .tool .run { flex: 1; }
+}
