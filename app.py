@@ -55,18 +55,14 @@ async def lifespan(app: FastAPI):
             job_id='daily_stock_list_update',
         )
 
-    from services.portfolio_service import PortfolioService
+    from api.dashboard_routes import DashboardCache
 
-    async def warm_holdings():
-        try:
-            await PortfolioService.get_portfolio_data()
-        except Exception as exc:
-            logger.warning("持仓预加载失败 (%s)", type(exc).__name__)
-
-    warmup = asyncio.create_task(warm_holdings())
-    yield
-    warmup.cancel()
-    await asyncio.gather(warmup, return_exceptions=True)
+    app.state.dashboard = DashboardCache()
+    app.state.dashboard.start()
+    try:
+        yield
+    finally:
+        await app.state.dashboard.close()
 
     SchedulerService.shutdown()
     await shutdown_background_tasks()
@@ -118,6 +114,11 @@ def create_app() -> FastAPI:
 
         start_time = time.time()
         response = await call_next(request)
+        if (request.method in {'POST', 'PUT', 'PATCH', 'DELETE'}
+                and response.status_code < 400
+                and path.startswith(('/api/portfolio', '/api/admin', '/api/monitor'))
+                and hasattr(app.state, 'dashboard')):
+            app.state.dashboard.invalidate()
         process_time = time.time() - start_time
 
         if not path.startswith('/static'):

@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>首页 - Tidewatch</title>
-    <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.1/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.1/css/bootstrap.min.css" rel="stylesheet" media="print" onload="this.media='all'">
+    <link rel="preload" href="/api/dashboard" as="fetch" crossorigin="anonymous">
     <link href="/static/styles.css" rel="stylesheet">
 </head>
 <body class="dashboard-home">
@@ -204,14 +205,17 @@
             return `<span class="focus-card-change ${toneClass} mono">${segments.join(' ')}</span>`;
         }
 
-        async function loadData(refresh = false) {
+        let dashboardRequest = 0;
+        async function loadData(refresh = false, wait = false) {
+            const requestId = ++dashboardRequest;
             const btn = document.getElementById('refresh-btn');
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 加载中';
 
             try {
-                const response = await fetch(refresh === true ? '/api/dashboard?refresh=true' : '/api/dashboard');
+                const response = await fetch(refresh === true ? '/api/dashboard?refresh=true' : wait ? '/api/dashboard?wait=true' : '/api/dashboard');
                 const result = await response.json();
+                if (requestId !== dashboardRequest) return;
                 if (result.status !== 'success') throw new Error('加载失败');
 
                 const data = result.data || {};
@@ -234,11 +238,22 @@
 
                 renderFocusCards(data.focus_stocks || []);
                 renderPortfolio(data.portfolio_rows || []);
+                if (result.stale && !wait) {
+                    document.getElementById('update-time').textContent += ' · 正在更新';
+                    loadData(false, true);
+                }
             } catch (error) {
+                if (requestId !== dashboardRequest) return;
+                if (wait) {
+                    const stamp = document.getElementById('update-time');
+                    stamp.textContent = stamp.textContent.replace('正在更新', '更新失败，显示上次数据');
+                    return;
+                }
                 console.error(error);
                 document.getElementById('focus-cards').innerHTML = emptyState('首页数据加载失败', '请检查接口状态后重试。');
                 document.getElementById('portfolio-body').innerHTML = '<tr><td colspan="8" class="empty-state-table">持仓数据加载失败，请稍后重试。</td></tr>';
             } finally {
+                if (requestId !== dashboardRequest) return;
                 btn.disabled = false;
                 btn.innerHTML = '刷新数据';
             }
