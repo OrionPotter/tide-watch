@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>首页 - Tidewatch</title>
     <link href="/static/vendor/bootstrap.min.css" rel="stylesheet">
-    <link rel="preload" href="/api/dashboard" as="fetch" crossorigin="anonymous">
     <link href="/static/styles.css" rel="stylesheet">
     <link href="/static/navigation.css" rel="stylesheet">
 </head>
@@ -19,8 +18,7 @@
                     <h1>每日决策工作台</h1>
                 </div>
                 <div class="hero-actions">
-                    <span class="last-update" id="update-time">等待更新</span>
-                    <button id="refresh-btn" class="btn btn-primary">刷新数据</button>
+                    <span class="last-update" id="update-time">等待同步</span>
                 </div>
             </div>
 
@@ -201,18 +199,31 @@
             return `<span class="focus-card-change ${toneClass} mono">${segments.join(' ')}</span>`;
         }
 
-        let dashboardRequest = 0;
-        async function loadData(refresh = false, wait = false) {
-            const requestId = ++dashboardRequest;
-            const btn = document.getElementById('refresh-btn');
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 加载中';
+        const AUTO_REFRESH_MS = 15000;
+        let refreshTimer = null;
+        let isLoading = false;
+        let hasData = false;
+
+        function scheduleNextLoad() {
+            clearTimeout(refreshTimer);
+            if (!document.hidden) {
+                refreshTimer = setTimeout(loadData, AUTO_REFRESH_MS);
+            }
+        }
+
+        async function loadData() {
+            if (isLoading || document.hidden) return;
+            isLoading = true;
+            clearTimeout(refreshTimer);
+            const stamp = document.getElementById('update-time');
+            if (!hasData) stamp.textContent = '正在同步数据...';
 
             try {
-                const response = await fetch(refresh === true ? '/api/dashboard?refresh=true' : wait ? '/api/dashboard?wait=true' : '/api/dashboard');
+                const response = await fetch('/api/dashboard?refresh=true', { cache: 'no-store' });
                 const result = await response.json();
-                if (requestId !== dashboardRequest) return;
-                if (result.status !== 'success') throw new Error('加载失败');
+                if (!response.ok || result.status !== 'success') {
+                    throw new Error(result.detail || '加载失败');
+                }
 
                 const data = result.data || {};
                 const summary = data.portfolio_summary || {};
@@ -230,28 +241,25 @@
                 document.getElementById('dividend-yield').textContent = summary.dividend_complete === false ? '—' : formatPercent(dividendYield);
                 document.getElementById('cost-dividend-yield').textContent =
                     summary.cost_dividend_yield == null ? '—' : formatDisplayPercent(summary.cost_dividend_yield);
-                document.getElementById('update-time').textContent = `最后更新：${result.timestamp}`;
 
                 renderFocusCards(data.focus_stocks || []);
                 renderPortfolio(data.portfolio_rows || []);
-                if (result.stale && !wait) {
-                    document.getElementById('update-time').textContent += ' · 正在更新';
-                    loadData(false, true);
-                }
+                hasData = true;
+                stamp.textContent = result.stale
+                    ? `最后更新：${result.timestamp} · 更新失败，显示上次数据`
+                    : `最后更新：${result.timestamp} · 自动同步`;
             } catch (error) {
-                if (requestId !== dashboardRequest) return;
-                if (wait) {
-                    const stamp = document.getElementById('update-time');
-                    stamp.textContent = stamp.textContent.replace('正在更新', '更新失败，显示上次数据');
-                    return;
-                }
                 console.error(error);
-                document.getElementById('focus-cards').innerHTML = emptyState('首页数据加载失败', '请检查接口状态后重试。');
-                document.getElementById('portfolio-body').innerHTML = '<tr><td colspan="8" class="empty-state-table">持仓数据加载失败，请稍后重试。</td></tr>';
+                if (hasData) {
+                    stamp.textContent = '同步失败，稍后自动重试';
+                } else {
+                    stamp.textContent = '同步失败';
+                    document.getElementById('focus-cards').innerHTML = emptyState('首页数据加载失败', '系统会自动重试，请检查服务或数据库状态。');
+                    document.getElementById('portfolio-body').innerHTML = '<tr><td colspan="8" class="empty-state-table">持仓数据加载失败，稍后会自动重试。</td></tr>';
+                }
             } finally {
-                if (requestId !== dashboardRequest) return;
-                btn.disabled = false;
-                btn.innerHTML = '刷新数据';
+                isLoading = false;
+                scheduleNextLoad();
             }
         }
 
@@ -310,7 +318,12 @@
         }
 
         document.addEventListener('DOMContentLoaded', loadData);
-        document.getElementById('refresh-btn').addEventListener('click', () => loadData(true));
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                clearTimeout(refreshTimer);
+                loadData();
+            }
+        });
     </script>
 </body>
 </html>

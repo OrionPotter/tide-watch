@@ -256,7 +256,7 @@ class DataService:
             return None
 
     @staticmethod
-    async def get_monitor_data():
+    async def get_monitor_data(refresh=False):
         start_time = time.time()
         logger.info('开始获取监控数据...')
         from repositories.monitor_repository import MonitorStockRepository
@@ -270,17 +270,19 @@ class DataService:
         monitor_stocks = await MonitorStockRepository.get_enabled()
         logger.info(f'从数据库加载了 {len(monitor_stocks)} 只监控股票')
 
-        code_timeframe_pairs = [(stock.code, stock.timeframe) for stock in monitor_stocks]
-        cache_results = await MonitorDataCacheRepository.get_batch_by_code_and_timeframe(code_timeframe_pairs, 30)
-
         cached_results = []
-        uncached_stocks = []
-        for stock in monitor_stocks:
-            key = (stock.code, stock.timeframe)
-            if key in cache_results:
-                cached_results.append(DataService._extract_cached_monitor_result(stock, stock, cache_results[key]))
-            else:
-                uncached_stocks.append(stock)
+        uncached_stocks = list(monitor_stocks)
+        if not refresh:
+            code_timeframe_pairs = [(stock.code, stock.timeframe) for stock in monitor_stocks]
+            cache_results = await MonitorDataCacheRepository.get_batch_by_code_and_timeframe(code_timeframe_pairs, 30)
+
+            uncached_stocks = []
+            for stock in monitor_stocks:
+                key = (stock.code, stock.timeframe)
+                if key in cache_results:
+                    cached_results.append(DataService._extract_cached_monitor_result(stock, stock, cache_results[key]))
+                else:
+                    uncached_stocks.append(stock)
 
         logger.info(f'从缓存获取 {len(cached_results)} 只股票，需要重新获取 {len(uncached_stocks)} 只股票')
         new_results = []

@@ -16,7 +16,7 @@ dashboard_router = APIRouter()
 
 async def build_dashboard(refresh=False):
     monitor_stocks, portfolio_data = await asyncio.gather(
-        MonitorService.get_enriched_monitor_data(),
+        MonitorService.get_enriched_monitor_data(refresh=refresh),
         PortfolioService.get_portfolio_data(refresh=refresh),
     )
     portfolio_rows, portfolio_summary = portfolio_data

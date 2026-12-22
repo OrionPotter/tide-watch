@@ -170,10 +170,12 @@ class KlineService:
             state['message'] = 'K线更新失败'
             raise
         finally:
-            state = KlineService._update_state
-            state['running'] = False
-            state['finished_at'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-            await KlineService._invalidate_caches()
+            try:
+                await KlineService._invalidate_caches()
+            finally:
+                state = KlineService._update_state
+                state['running'] = False
+                state['finished_at'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
     @staticmethod
     async def _run_batch_update(force_update, max_concurrent):

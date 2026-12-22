@@ -66,7 +66,6 @@ async def lifespan(app: FastAPI):
     from api.dashboard_routes import DashboardCache
 
     app.state.dashboard = DashboardCache()
-    app.state.dashboard.start()
     try:
         yield
     finally:

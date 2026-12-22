@@ -29,23 +29,24 @@ def clear_monitor_cache():
 
 
 @monitor_router.get('')
-async def get_monitor():
+async def get_monitor(refresh: bool = False):
     logger.info('GET /api/monitor')
     try:
         current_time = time.time()
-        with _monitor_cache['lock']:
-            if (
-                _monitor_cache['data'] is not None
-                and _monitor_cache['timestamp'] is not None
-                and current_time - _monitor_cache['timestamp'] < _CACHE_TTL
-            ):
-                return _monitor_cache['data']
+        if not refresh:
+            with _monitor_cache['lock']:
+                if (
+                    _monitor_cache['data'] is not None
+                    and _monitor_cache['timestamp'] is not None
+                    and current_time - _monitor_cache['timestamp'] < _CACHE_TTL
+                ):
+                    return _monitor_cache['data']
 
-        stocks = await MonitorService.get_enriched_monitor_data()
+        stocks = await MonitorService.get_enriched_monitor_data(refresh=refresh)
         result = success_response(timestamp=current_timestamp(), stocks=stocks, clean_nan=True)
         with _monitor_cache['lock']:
             _monitor_cache['data'] = result
-            _monitor_cache['timestamp'] = current_time
+            _monitor_cache['timestamp'] = time.time()
         return result
     except DatabaseUnavailableError:
         raise

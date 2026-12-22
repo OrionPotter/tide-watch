@@ -11,13 +11,13 @@ class MonitorService:
     """监控业务逻辑"""
 
     @staticmethod
-    async def get_monitor_data():
-        return await DataService.get_monitor_data()
+    async def get_monitor_data(refresh=False):
+        return await DataService.get_monitor_data(refresh=refresh)
 
     @staticmethod
-    async def get_enriched_monitor_data():
+    async def get_enriched_monitor_data(refresh=False):
         stocks, holdings = await asyncio.gather(
-            DataService.get_monitor_data(),
+            DataService.get_monitor_data(refresh=refresh),
             StockRepository.get_all(),
         )
         holding_codes = {stock.code for stock in holdings}

@@ -18,9 +18,8 @@
                     <h1>监控看板</h1>
                 </div>
                 <div class="hero-actions">
-                    <span class="last-update" id="update-time">等待更新</span>
+                    <span class="last-update" id="update-time">等待同步</span>
                     <button id="update-kline-btn" class="btn btn-warning">更新 K 线</button>
-                    <button id="refresh-btn" class="btn btn-primary">刷新数据</button>
                 </div>
             </div>
 
@@ -126,24 +125,56 @@
             `).join('');
         }
 
-        async function loadData() {
-            const btn = document.getElementById('refresh-btn');
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 加载中';
+        const AUTO_REFRESH_MS = 15000;
+        let refreshTimer = null;
+        let isLoading = false;
+        let hasLoaded = false;
+        let queuedRefresh = false;
+
+        function scheduleNextLoad() {
+            clearTimeout(refreshTimer);
+            if (!document.hidden) {
+                refreshTimer = setTimeout(loadData, AUTO_REFRESH_MS);
+            }
+        }
+
+        async function loadData(force = false) {
+            if (document.hidden && !force) return;
+            if (isLoading) {
+                if (force) queuedRefresh = true;
+                return;
+            }
+            isLoading = true;
+            clearTimeout(refreshTimer);
+            const stamp = document.getElementById('update-time');
+            if (!hasLoaded) stamp.textContent = '正在同步数据...';
             try {
-                const response = await fetch('/api/monitor');
+                const response = await fetch('/api/monitor?refresh=true', { cache: 'no-store' });
                 const result = await response.json();
-                if (result.status !== 'success') throw new Error('加载失败');
+                if (!response.ok || result.status !== 'success') {
+                    throw new Error(result.detail || '加载失败');
+                }
                 allRows = result.stocks || [];
+                hasLoaded = true;
                 renderSummary(allRows);
                 renderTable();
-                document.getElementById('update-time').textContent = `最后更新：${result.timestamp}`;
+                stamp.textContent = `最后更新：${result.timestamp} · 自动同步`;
             } catch (error) {
                 console.error(error);
-                document.getElementById('monitor-body').innerHTML = '<tr><td colspan="8" class="empty-state text-danger">监控数据加载失败</td></tr>';
+                if (hasLoaded) {
+                    stamp.textContent = '同步失败，稍后自动重试';
+                } else {
+                    stamp.textContent = '同步失败';
+                    document.getElementById('monitor-body').innerHTML = '<tr><td colspan="8" class="empty-state text-danger">监控数据加载失败，稍后会自动重试</td></tr>';
+                }
             } finally {
-                btn.disabled = false;
-                btn.innerHTML = '刷新数据';
+                isLoading = false;
+                if (queuedRefresh) {
+                    queuedRefresh = false;
+                    loadData();
+                } else {
+                    scheduleNextLoad();
+                }
             }
         }
 
@@ -156,16 +187,25 @@
         });
 
         document.addEventListener('DOMContentLoaded', loadData);
-        document.getElementById('refresh-btn').addEventListener('click', loadData);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                clearTimeout(refreshTimer);
+                loadData();
+            }
+        });
 
         async function waitForKlineUpdate() {
-            for (let attempt = 0; attempt < 400; attempt += 1) {
-                await new Promise(resolve => setTimeout(resolve, 1500));
-                const statusResponse = await fetch('/api/monitor/update-kline/status');
-                const statusResult = await statusResponse.json();
-                if (statusResult.status !== 'success') continue;
-                if (!statusResult.data || !statusResult.data.running) {
-                    return statusResult.data || null;
+            for (let attempt = 0; attempt < 600; attempt += 1) {
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                try {
+                    const statusResponse = await fetch('/api/monitor/update-kline/status', { cache: 'no-store' });
+                    const statusResult = await statusResponse.json();
+                    if (statusResult.status !== 'success') continue;
+                    if (!statusResult.data || !statusResult.data.running) {
+                        return statusResult.data || null;
+                    }
+                } catch (error) {
+                    console.error(error);
                 }
             }
             return null;
@@ -182,17 +222,17 @@
                     body: JSON.stringify({ force_update: true })
                 });
                 const result = await response.json();
-                if (result.status !== 'success') throw new Error(result.detail || result.message || '更新失败');
+                if (!response.ok || result.status !== 'success') throw new Error(result.detail || result.message || '更新失败');
                 showToast(result.message || 'K 线更新任务已启动', 'success');
                 const status = await waitForKlineUpdate();
                 if (status) {
                     if (status.success) {
-                        showToast('K 线更新完成', 'success');
+                        showToast('K 线更新完成，监控数据已同步', 'success');
                     } else if (status.message) {
                         showToast(status.message, 'error');
                     }
                 }
-                await loadData();
+                await loadData(true);
             } catch (error) {
                 console.error(error);
                 showToast(error.message || 'K 线更新失败', 'error');
