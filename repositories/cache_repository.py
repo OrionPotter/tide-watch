@@ -104,7 +104,7 @@ class MonitorDataCacheRepository:
 
     @staticmethod
     async def get_batch_by_code_and_timeframe(code_timeframe_pairs, max_age_minutes=5):
-        """批量获取缓存数据，过期判断由数据库完成"""
+        """批量获取缓存数据，max_age_minutes 为 None 时不过期过滤"""
         if not code_timeframe_pairs:
             return {}
 
@@ -116,18 +116,24 @@ class MonitorDataCacheRepository:
             codes = [pair[0] for pair in requested_pairs]
             timeframes = [pair[1] for pair in requested_pairs]
 
-            rows = await conn.fetch(
-                '''SELECT id, code, timeframe, current_price, ema144, ema188,
+            sql = '''SELECT id, code, timeframe, current_price, ema144, ema188,
                           ema5, ema10, ema20, ema30, ema60, ema7, ema21, ema42, eps_forecast, refreshed_at
                    FROM monitor_data_cache
-                   WHERE refreshed_at >= CURRENT_TIMESTAMP - make_interval(mins => $3::int)
-                     AND (code, timeframe) IN (
+                   WHERE (code, timeframe) IN (
                        SELECT code, timeframe
                        FROM UNNEST($1::text[], $2::text[]) AS requested(code, timeframe)
-                   )
+                   )'''
+            if max_age_minutes is None:
+                rows = await conn.fetch(
+                    sql + ' ORDER BY code, timeframe, refreshed_at DESC',
+                    codes, timeframes
+                )
+            else:
+                rows = await conn.fetch(
+                    sql + ''' AND refreshed_at >= CURRENT_TIMESTAMP - make_interval(mins => $3::int)
                    ORDER BY code, timeframe, refreshed_at DESC''',
-                codes, timeframes, max_age_minutes
-            )
+                    codes, timeframes, max_age_minutes
+                )
 
             logger.info(f"SQL: 批量查询返回 {len(rows)} 条记录")
 

@@ -151,14 +151,16 @@
             }
         }
 
-        async function loadData() {
+        async function loadData(options = {}) {
             if (isLoading || document.hidden) return;
+            const preferCache = Boolean(options.preferCache);
             isLoading = true;
             clearTimeout(refreshTimer);
             const stamp = document.getElementById('update-time');
             if (!hasLoaded) stamp.textContent = '正在同步数据...';
             try {
-                const response = await fetch('/api/monitor?refresh=true', { cache: 'no-store' });
+                const url = preferCache ? '/api/monitor' : '/api/monitor?refresh=true';
+                const response = await fetch(url, { cache: 'no-store' });
                 const result = await response.json();
                 if (!response.ok || result.status !== 'success') {
                     throw new Error(result.detail || '加载失败');
@@ -178,7 +180,11 @@
                 }
             } finally {
                 isLoading = false;
-                scheduleNextLoad();
+                if (preferCache) {
+                    loadData();
+                } else {
+                    scheduleNextLoad();
+                }
             }
         }
 
@@ -190,7 +196,7 @@
             });
         });
 
-        document.addEventListener('DOMContentLoaded', loadData);
+        document.addEventListener('DOMContentLoaded', () => loadData({ preferCache: true }));
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
                 clearTimeout(refreshTimer);

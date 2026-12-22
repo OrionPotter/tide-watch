@@ -165,10 +165,16 @@ class KlineRepository:
         async with get_db_conn() as conn:
             rows = await conn.fetch(
                 '''SELECT code, date, open, close, high, low, volume, amount
-                   FROM stock_kline_data
-                   WHERE code = ANY($1)
+                   FROM (
+                       SELECT code, date, open, close, high, low, volume, amount,
+                              ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS rn
+                       FROM stock_kline_data
+                       WHERE code = ANY($1)
+                   ) ranked
+                   WHERE rn <= $2
                    ORDER BY date DESC''',
-                all_variants
+                all_variants,
+                limit,
             )
 
             logger.info(f"SQL: 批量查询返回 {len(rows)} 条记录")

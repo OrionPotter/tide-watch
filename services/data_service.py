@@ -272,6 +272,8 @@ class DataService:
 
         cached_results = []
         uncached_stocks = list(monitor_stocks)
+        price_map = {}
+        prices_include_uncached = False
         if not refresh:
             code_timeframe_pairs = [(stock.code, stock.timeframe) for stock in monitor_stocks]
             cache_results = await MonitorDataCacheRepository.get_batch_by_code_and_timeframe(code_timeframe_pairs, 30)
@@ -283,6 +285,34 @@ class DataService:
                     cached_results.append(DataService._extract_cached_monitor_result(stock, stock, cache_results[key]))
                 else:
                     uncached_stocks.append(stock)
+        else:
+            # EMA 仅随 K 线更新变化，K 线更新后会清空此缓存；刷新行情时复用缓存的 EMA 字段
+            code_timeframe_pairs = [(stock.code, stock.timeframe) for stock in monitor_stocks]
+            cache_results = await MonitorDataCacheRepository.get_batch_by_code_and_timeframe(code_timeframe_pairs, None)
+
+            reusable = {}
+            uncached_stocks = []
+            for stock in monitor_stocks:
+                key = (stock.code, stock.timeframe)
+                if key in cache_results:
+                    reusable[key] = cache_results[key]
+                else:
+                    uncached_stocks.append(stock)
+
+            if reusable:
+                price_map = await PortfolioService.get_batch_prices(
+                    [stock.code for stock in monitor_stocks], force_refresh=True
+                )
+                prices_include_uncached = True
+                for stock in monitor_stocks:
+                    cached = reusable.get((stock.code, stock.timeframe))
+                    if cached is None:
+                        continue
+                    result = DataService._extract_cached_monitor_result(stock, stock, cached)
+                    fresh_price = price_map.get(stock.code)
+                    if fresh_price is not None and fresh_price > 0:
+                        result['current_price'] = round(fresh_price, 2)
+                    cached_results.append(result)
 
         logger.info(f'从缓存获取 {len(cached_results)} 只股票，需要重新获取 {len(uncached_stocks)} 只股票')
         new_results = []
@@ -291,22 +321,18 @@ class DataService:
             uncached_codes = [stock.code for stock in uncached_stocks]
 
             price_start = time.time()
-            price_tasks = [PortfolioService.get_real_time_price_async(stock.code) for stock in uncached_stocks]
-            kline_data_dict, price_results = await asyncio.gather(
-                KlineRepository.get_batch_by_codes(uncached_codes, limit=1000),
-                asyncio.gather(*price_tasks, return_exceptions=True),
-            )
-
-            price_map = {}
-            for stock, result in zip(uncached_stocks, price_results):
-                if isinstance(result, Exception):
-                    logger.error(f'获取 {stock.code} 实时价格失败: {result}')
-                    price_map[stock.code] = None
-                else:
-                    price_map[stock.code] = result[1]
+            if refresh:
+                if not prices_include_uncached:
+                    price_map = await PortfolioService.get_batch_prices(uncached_codes, force_refresh=True)
+                kline_data_dict = await KlineRepository.get_batch_by_codes(uncached_codes, limit=1000)
+            else:
+                kline_data_dict, price_map = await asyncio.gather(
+                    KlineRepository.get_batch_by_codes(uncached_codes, limit=1000),
+                    PortfolioService.get_batch_prices(uncached_codes, force_refresh=refresh),
+                )
 
             logger.info(
-                f'并发获取 {len(uncached_stocks)} 只股票 K线及实时价格，耗时: {time.time() - price_start:.2f}s'
+                f'获取 {len(uncached_stocks)} 只股票 K线及实时价格，耗时: {time.time() - price_start:.2f}s'
             )
 
             process_start = time.time()

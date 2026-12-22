@@ -125,6 +125,36 @@ async def test_quote_total_timeout_sets_backoff(monkeypatch):
     assert len(calls) == 1
 
 
+def test_parse_tencent_batch_prices_skips_invalid_lines():
+    text = (
+        'v_sh600900="1~长江电力~600900~30.54~30.07~30.03~";\n'
+        'v_sz000001="51~平安银行~000001~0~10.00~";\n'
+        'v_bad="1~无效~000000~10.00~";\n'
+        '<html></html>'
+    )
+    assert PortfolioService._parse_tencent_batch_prices(text) == {'sh600900': 30.54}
+
+
+@pytest.mark.asyncio
+async def test_batch_prices_uses_batch_cache_and_single_fallback(monkeypatch):
+    monkeypatch.setattr(PortfolioService, '_quote_batch_cache', {})
+    batch = AsyncMock(return_value={'sh600900': 30.5})
+    single = AsyncMock(return_value=('sz000001', 9.8, None, None))
+    monkeypatch.setattr(PortfolioService, '_fetch_tencent_batch_prices', batch)
+    monkeypatch.setattr(PortfolioService, '_fetch_stock_price', single)
+
+    prices = await PortfolioService.get_batch_prices(['sh600900', '000001'], force_refresh=True)
+
+    assert prices == {'sh600900': 30.5, '000001': 9.8}
+    batch.assert_awaited_once_with(['sh600900', 'sz000001'])
+    single.assert_awaited_once_with('sz000001', ignore_backoff=True)
+
+    cached = await PortfolioService.get_batch_prices(['sh600900', 'sz000001'])
+    assert cached == {'sh600900': 30.5, 'sz000001': 9.8}
+    assert batch.await_count == 1
+    assert single.await_count == 1
+
+
 @pytest.mark.asyncio
 async def test_spot_snapshot_failure_marks_backoff(monkeypatch):
     calls = []
@@ -263,6 +293,19 @@ async def test_monitor_cache_batch_query_uses_db_freshness_and_converts_values(m
     assert codes == ['sh600900']
     assert timeframes == ['1d']
     assert max_age == 30
+
+
+@pytest.mark.asyncio
+async def test_monitor_cache_query_without_age_filter(monkeypatch):
+    conn = AsyncMock()
+    conn.fetch.return_value = []
+    monkeypatch.setattr(cache_repository, 'get_db_conn', lambda: _ctx(conn))
+    await MonitorDataCacheRepository.get_batch_by_code_and_timeframe([('sh600900', '1d')], None)
+    sql, codes, timeframes = conn.fetch.await_args.args
+    assert 'CURRENT_TIMESTAMP' not in sql
+    assert 'UNNEST' in sql
+    assert codes == ['sh600900']
+    assert timeframes == ['1d']
 
 
 @pytest.mark.asyncio

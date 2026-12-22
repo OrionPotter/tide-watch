@@ -212,15 +212,17 @@
             }
         }
 
-        async function loadData() {
+        async function loadData(options = {}) {
             if (isLoading || document.hidden) return;
+            const preferCache = Boolean(options.preferCache);
             isLoading = true;
             clearTimeout(refreshTimer);
             const stamp = document.getElementById('update-time');
             if (!hasData) stamp.textContent = '正在同步数据...';
 
             try {
-                const response = await fetch('/api/dashboard?refresh=true', { cache: 'no-store' });
+                const url = preferCache ? '/api/dashboard' : '/api/dashboard?refresh=true';
+                const response = await fetch(url, { cache: 'no-store' });
                 const result = await response.json();
                 if (!response.ok || result.status !== 'success') {
                     throw new Error(result.detail || '加载失败');
@@ -247,7 +249,7 @@
                 renderPortfolio(data.portfolio_rows || []);
                 hasData = true;
                 stamp.textContent = result.stale
-                    ? `最后更新：${result.timestamp} · 更新失败，显示上次数据`
+                    ? `最后更新：${result.timestamp} · 正在同步最新数据`
                     : `最后更新：${result.timestamp} · 自动同步`;
             } catch (error) {
                 console.error(error);
@@ -260,7 +262,11 @@
                 }
             } finally {
                 isLoading = false;
-                scheduleNextLoad();
+                if (preferCache) {
+                    loadData();
+                } else {
+                    scheduleNextLoad();
+                }
             }
         }
 
@@ -318,7 +324,7 @@
             `).join('');
         }
 
-        document.addEventListener('DOMContentLoaded', loadData);
+        document.addEventListener('DOMContentLoaded', () => loadData({ preferCache: true }));
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
                 clearTimeout(refreshTimer);

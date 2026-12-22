@@ -46,7 +46,9 @@ def test_pages_remove_manual_refresh_and_poll_fresh_data():
     assert '/api/dashboard?refresh=true' in index_html
     assert '/api/dashboard?wait=true' not in index_html
     assert 'rel="preload"' not in index_html
+    assert 'preferCache' in index_html
     assert '/api/monitor?refresh=true' in monitor_html
+    assert 'preferCache' in monitor_html
     assert 'update-kline-btn' not in monitor_html
     assert '更新 K 线' not in monitor_html
     assert '/api/monitor/update-kline' not in monitor_html
@@ -126,7 +128,7 @@ async def test_refresh_monitor_data_skips_db_cache_and_fetches_fresh_quotes():
         'repositories.kline_repository.KlineRepository.get_batch_by_codes',
         new_callable=AsyncMock,
     ) as mock_klines, patch(
-        'services.portfolio_service.PortfolioService.get_real_time_price_async',
+        'services.portfolio_service.PortfolioService.get_batch_prices',
         new_callable=AsyncMock,
     ) as mock_price, patch(
         'services.data_service.DataService.process_monitor_stock_with_data',
@@ -137,8 +139,9 @@ async def test_refresh_monitor_data_skips_db_cache_and_fetches_fresh_quotes():
     ) as mock_eps:
         mock_clean.return_value = 0
         mock_enabled.return_value = [stock]
+        mock_cache_get.return_value = {}
         mock_klines.return_value = {}
-        mock_price.return_value = ('sh600000', 12.5, None, None)
+        mock_price.return_value = {'sh600000': 12.5}
         mock_process.return_value = fresh
         mock_eps.return_value = {'sh600000': 1.5}
 
@@ -147,8 +150,8 @@ async def test_refresh_monitor_data_skips_db_cache_and_fetches_fresh_quotes():
     assert len(results) == 1
     assert results[0]['current_price'] == 12.5
     assert results[0]['eps_forecast'] == 1.5
-    mock_cache_get.assert_not_awaited()
-    mock_price.assert_awaited_once_with('sh600000')
+    mock_cache_get.assert_awaited_once_with([('sh600000', '1d')], None)
+    mock_price.assert_awaited_once_with(['sh600000'], force_refresh=True)
     mock_process.assert_awaited_once()
     mock_save.assert_awaited_once()
 

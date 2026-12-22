@@ -182,6 +182,54 @@ class TestMonitorData:
         mock_save.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_refresh_monitor_data_reuses_cached_emas(self):
+        stock = SimpleNamespace(
+            code='sh600000', name='Cached', timeframe='1d',
+            reasonable_pe_min=15, reasonable_pe_max=20,
+        )
+        cached = SimpleNamespace(
+            current_price=10.0, ema144=9.0, ema188=8.0,
+            ema5=10.5, ema10=10.6, ema20=10.7, ema30=None, ema60=None,
+            ema7=None, ema21=None, ema42=None, eps_forecast=1.2,
+        )
+        with patch(
+            'repositories.cache_repository.MonitorDataCacheRepository.clean_old_data',
+            new_callable=AsyncMock,
+        ) as mock_clean, patch(
+            'repositories.cache_repository.MonitorDataCacheRepository.get_batch_by_code_and_timeframe',
+            new_callable=AsyncMock,
+        ) as mock_cache_get, patch(
+            'repositories.cache_repository.MonitorDataCacheRepository.save_batch',
+            new_callable=AsyncMock,
+        ) as mock_save, patch(
+            'repositories.monitor_repository.MonitorStockRepository.get_enabled',
+            new_callable=AsyncMock,
+        ) as mock_enabled, patch(
+            'repositories.kline_repository.KlineRepository.get_batch_by_codes',
+            new_callable=AsyncMock,
+        ) as mock_klines, patch(
+            'services.portfolio_service.PortfolioService.get_batch_prices',
+            new_callable=AsyncMock,
+        ) as mock_price:
+            mock_clean.return_value = 0
+            mock_enabled.return_value = [stock]
+            mock_cache_get.return_value = {(stock.code, stock.timeframe): cached}
+            mock_price.return_value = {'sh600000': 13.5}
+
+            results = await DataService.get_monitor_data(refresh=True)
+
+        assert len(results) == 1
+        assert results[0]['current_price'] == 13.5
+        assert results[0]['ema144'] == 9.0
+        assert results[0]['ema188'] == 8.0
+        assert results[0]['ema5'] == 10.5
+        assert results[0]['eps_forecast'] == 1.2
+        mock_cache_get.assert_awaited_once_with([('sh600000', '1d')], None)
+        mock_price.assert_awaited_once_with(['sh600000'], force_refresh=True)
+        mock_klines.assert_not_awaited()
+        mock_save.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_only_new_monitor_rows_are_saved(self):
         cached_stock = SimpleNamespace(
             code='sh600000', name='Cached', timeframe='1d',
@@ -214,7 +262,7 @@ class TestMonitorData:
             'repositories.kline_repository.KlineRepository.get_batch_by_codes',
             new_callable=AsyncMock,
         ) as mock_klines, patch(
-            'services.portfolio_service.PortfolioService.get_real_time_price_async',
+            'services.portfolio_service.PortfolioService.get_batch_prices',
             new_callable=AsyncMock,
         ) as mock_price, patch(
             'services.data_service.DataService.process_monitor_stock_with_data',
@@ -227,7 +275,7 @@ class TestMonitorData:
             mock_enabled.return_value = [cached_stock, new_stock]
             mock_batch.return_value = {(cached_stock.code, cached_stock.timeframe): cached}
             mock_klines.return_value = {}
-            mock_price.return_value = ('000001', 12.0, None, None)
+            mock_price.return_value = {'sz000001': 12.0}
             mock_process.return_value = new_result
             mock_eps.return_value = {'sz000001': 2.5}
 

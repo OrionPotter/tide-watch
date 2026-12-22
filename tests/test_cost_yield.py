@@ -15,7 +15,7 @@ async def test_cost_yield(monkeypatch, cost, dividend, expected):
     ]
     monkeypatch.setattr(StockRepository, "get_all", AsyncMock(return_value=holdings))
     quotes = [("A", 20, dividend, None if dividend is None else dividend*5), ("B", 25, 1, 4)]
-    monkeypatch.setattr(PortfolioService, "_holding_quote", AsyncMock(side_effect=quotes))
+    monkeypatch.setattr(PortfolioService, "_holding_quotes", AsyncMock(return_value=quotes))
     rows, summary = await PortfolioService.get_portfolio_data()
     assert summary["cost_dividend_yield"] == expected
     assert rows[0]["cost_dividend_yield"] == (dividend*10 if cost and dividend is not None else None)

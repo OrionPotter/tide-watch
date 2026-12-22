@@ -10,6 +10,7 @@ import requests
 
 from repositories.portfolio_repository import StockRepository
 from utils.logger import get_logger
+from utils.stock_code import try_normalize_stock_code
 
 logger = get_logger('portfolio')
 
@@ -33,6 +34,7 @@ class PortfolioService:
     _spot_cache_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
     _spot_failure_until = 0.0
     _quote_failure_cache: dict[str, float] = {}
+    _quote_batch_cache: dict[str, tuple[float, float]] = {}
 
     @classmethod
     def _get_spot_lock(cls) -> asyncio.Lock:
@@ -48,6 +50,7 @@ class PortfolioService:
         cls._spot_cache = {}
         cls._spot_failure_until = 0.0
         cls._quote_failure_cache.clear()
+        cls._quote_batch_cache.clear()
         cls._holding_cache.clear()
 
     @staticmethod
@@ -142,6 +145,113 @@ class PortfolioService:
         except Exception as exc:
             logger.error(f'腾讯行情获取 {stock_code} 失败: {str(exc)[:100]}')
         return stock_code, None, None, None
+
+    @staticmethod
+    def _parse_tencent_batch_prices(text: str) -> dict[str, float]:
+        prices = {}
+        for line in (text or '').splitlines():
+            key, sep, payload = line.strip().partition('=')
+            if not sep or not key.startswith('v_'):
+                continue
+            symbol = key[2:].lower()
+            if len(symbol) != 8 or symbol[:2] not in {'sh', 'sz', 'bj'} or not symbol[2:].isdigit():
+                continue
+            fields = payload.strip().strip(';').strip('"').split('~')
+            if len(fields) <= 3:
+                continue
+            try:
+                price = float(fields[3])
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(price) and price > 0:
+                prices[symbol] = price
+        return prices
+
+    @classmethod
+    async def _fetch_tencent_batch_prices(cls, symbols):
+        def request_chunk(chunk):
+            response = requests.get(
+                'https://qt.gtimg.cn/q=' + ','.join(chunk),
+                timeout=_env_float('QUOTE_BATCH_TIMEOUT_SECONDS', 5),
+                headers={'User-Agent': 'Mozilla/5.0'},
+            )
+            response.raise_for_status()
+            return cls._parse_tencent_batch_prices(response.text)
+
+        chunks = [symbols[index:index + 60] for index in range(0, len(symbols), 60)]
+        responses = await asyncio.gather(
+            *(asyncio.to_thread(request_chunk, chunk) for chunk in chunks),
+            return_exceptions=True,
+        )
+        prices = {}
+        errors = []
+        for item in responses:
+            if isinstance(item, Exception):
+                errors.append(item)
+            else:
+                prices.update(item)
+        if errors and not prices:
+            raise errors[0]
+        return prices
+
+    @classmethod
+    async def get_batch_prices(cls, codes, *, force_refresh=False):
+        requested = list(dict.fromkeys(code for code in codes if code))
+        if not requested:
+            return {}
+
+        canonical_by_code = {
+            code: (try_normalize_stock_code(code) or code)
+            for code in requested
+        }
+        now = time.monotonic()
+        ttl = _env_float('QUOTE_BATCH_CACHE_TTL_SECONDS', 3)
+        prices = {}
+        pending = {}
+        for code, canonical in canonical_by_code.items():
+            if not force_refresh:
+                cached = cls._quote_batch_cache.get(canonical)
+                if cached and cached[0] > now:
+                    prices[code] = cached[1]
+                    continue
+            pending[code] = canonical
+
+        if pending:
+            canonical_codes = list(dict.fromkeys(pending.values()))
+            fetched = {}
+            try:
+                fetched = await cls._fetch_tencent_batch_prices(canonical_codes)
+            except Exception as exc:
+                logger.warning('腾讯批量行情不可用，回退单只行情: %s', str(exc)[:120])
+
+            missing = [canonical for canonical in canonical_codes if canonical not in fetched]
+            if missing:
+                semaphore = asyncio.Semaphore(8)
+
+                async def fallback(canonical):
+                    async with semaphore:
+                        quote = await cls._fetch_stock_price(canonical, ignore_backoff=force_refresh)
+                        return canonical, quote[1]
+
+                fallback_results = await asyncio.gather(
+                    *(fallback(canonical) for canonical in missing),
+                    return_exceptions=True,
+                )
+                for item in fallback_results:
+                    if isinstance(item, Exception):
+                        continue
+                    canonical, price = item
+                    if price is not None and math.isfinite(price) and price > 0:
+                        fetched[canonical] = float(price)
+
+            expiry = time.monotonic() + ttl
+            for code, canonical in pending.items():
+                price = fetched.get(canonical)
+                prices[code] = price
+                if price is not None:
+                    cls._quote_batch_cache[canonical] = (expiry, price)
+
+        return prices
 
     @staticmethod
     async def _fetch_hithink_price(stock_code: str) -> tuple | None:
@@ -281,46 +391,53 @@ class PortfolioService:
 
     # 只缓存公开行情，每次仍从数据库读取持仓数量和成本。
     _holding_cache = {}
-    _pending_quotes = {}
 
     @classmethod
-    async def _holding_quote(cls, code, limit, refresh=False):
+    async def _holding_quotes(cls, codes, refresh=False):
         from services.dividends import dividend_ttm
 
+        unique_codes = list(dict.fromkeys(codes))
         now = time.monotonic()
-        cached = cls._holding_cache.get(code)
-        if not refresh and cached and now < cached[0]:
-            return cached[1]
+        results = {}
+        pending = []
+        for code in unique_codes:
+            cached = cls._holding_cache.get(code)
+            if not refresh and cached and now < cached[0]:
+                results[code] = cached[1]
+            else:
+                pending.append(code)
 
-        key = (asyncio.get_running_loop(), code)
-        if key in cls._pending_quotes:
-            return await asyncio.shield(cls._pending_quotes[key])
+        if pending:
+            price_map = await cls.get_batch_prices(pending, force_refresh=refresh)
+            dividend_codes = [code for code in pending if price_map.get(code)]
+            semaphore = asyncio.Semaphore(8)
 
-        async def fetch():
-            try:
-                async with limit:
-                    quote, cash = await asyncio.gather(
-                        cls._fetch_stock_price(code, ignore_backoff=refresh),
-                        asyncio.to_thread(dividend_ttm, code),
-                        return_exceptions=True,
-                    )
-                if isinstance(quote, BaseException):
-                    raise quote
-                _, price, dividend, rate = quote
-                if isinstance(cash, BaseException):
-                    logger.warning("分红明细 %s 获取失败 (%s)", code, type(cash).__name__)
-                elif cash is not None and price and price > 0:
+            async def fetch_dividend(code):
+                async with semaphore:
+                    try:
+                        return code, await asyncio.to_thread(dividend_ttm, code)
+                    except Exception as exc:
+                        logger.warning("分红明细 %s 获取失败 (%s)", code, type(exc).__name__)
+                        return code, None
+
+            dividend_pairs = await asyncio.gather(
+                *(fetch_dividend(code) for code in dividend_codes)
+            )
+            dividend_map = dict(dividend_pairs)
+            expiry = time.monotonic() + 30
+            for code in pending:
+                price = price_map.get(code)
+                cash = dividend_map.get(code)
+                dividend = None
+                rate = None
+                if cash is not None and price and price > 0:
                     dividend, rate = cash, cash / price * 100
                 result = (code, price, dividend, rate)
                 if price and price > 0:
-                    cls._holding_cache[code] = (time.monotonic() + 30, result)
-                return result
-            finally:
-                cls._pending_quotes.pop(key, None)
+                    cls._holding_cache[code] = (expiry, result)
+                results[code] = result
 
-        task = asyncio.create_task(fetch())
-        cls._pending_quotes[key] = task
-        return await asyncio.shield(task)
+        return [results[code] for code in unique_codes]
 
     @staticmethod
     async def get_portfolio_data(refresh=False):
@@ -339,13 +456,7 @@ class PortfolioService:
         stock_codes = [stock.code for stock in stocks]
         logger.info(f"开始获取 {len(stock_codes)} 只股票的实时价格")
 
-        limit = asyncio.Semaphore(8)
-        tasks = [PortfolioService._holding_quote(code, limit, refresh) for code in stock_codes]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        results = [
-            (None, None, None, None) if isinstance(result, Exception) else result
-            for result in results
-        ]
+        results = await PortfolioService._holding_quotes(stock_codes, refresh=refresh)
 
         stock_data_map = {
             r[0]: {'price': r[1], 'div': r[2], 'div_yield': r[3]}

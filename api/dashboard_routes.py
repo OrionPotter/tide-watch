@@ -72,7 +72,7 @@ class DashboardCache:
         if self.snapshot is not None and not refresh:
             if age < 30:
                 return self.snapshot
-            if age < 300 and not wait:
+            if not wait:
                 self.start()
                 return dict(self.snapshot, stale=True)
         result = await asyncio.shield(self.start(force=refresh))

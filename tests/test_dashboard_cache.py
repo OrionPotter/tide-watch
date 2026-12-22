@@ -41,6 +41,23 @@ async def test_snapshot_failure_without_snapshot_returns_503(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_expired_snapshot_returns_stale_immediately(monkeypatch):
+    cache = routes.DashboardCache()
+    cache.snapshot = {'v': 0}
+    cache.created = routes.time.monotonic() - 301
+    release = asyncio.Event()
+
+    async def build(refresh=False):
+        await release.wait()
+        return {'v': 1}
+
+    monkeypatch.setattr(routes, 'build_dashboard', build)
+    assert await asyncio.wait_for(cache.read(), timeout=0.1) == {'v': 0, 'stale': True}
+    release.set()
+    await cache.task
+
+
+@pytest.mark.asyncio
 async def test_invalidate_during_build_rebuilds(monkeypatch):
     cache = routes.DashboardCache()
     started = asyncio.Event()

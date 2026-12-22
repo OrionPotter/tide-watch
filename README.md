@@ -103,14 +103,14 @@ uv run python app.py
 
 | 数据 | 获取方式 |
 | --- | --- |
-| 持仓报价 | 有密钥时优先请求配置的快照服务，随后依次尝试同花顺网页行情、腾讯行情和 AKShare 东方财富快照 |
+| 持仓报价 | 有密钥时优先请求配置的快照服务，随后依次尝试同花顺网页行情、腾讯批量行情和 AKShare 东方财富快照 |
 | 历史 K 线 | [同花顺前复权日线](services/ths_market.py)，失败时回退腾讯 |
 | 现金分红 | [同花顺分红明细](services/dividends.py)，按小时缓存 |
 | EPS 预测 | 通过 AKShare 获取同花顺盈利预测 |
 | A 股列表 | 优先使用 AKShare 股票代码表，失败时回退东方财富行情列表 |
 | 基本面分析 | [基本面分析服务](services/fundamental_analysis_service.py) 通过 AKShare 获取同花顺财务摘要，结合实时行情、EPS 预测、现金分红和监控估值区间 |
 
-**自动同步**由[首页快照服务](api/dashboard_routes.py)和[监控接口](api/monitor_routes.py)配合页面脚本实现。打开首页或监控看板后会立即请求最新数据，并约每 15 秒自动同步一次；标签页切回前台时会立刻同步，后台时暂停轮询。页面请求携带 `refresh=true`，会跳过首页快照复用、监控数据缓存和持仓报价缓存，等待重新计算完成后返回。更新失败时，首页继续返回上次成功快照并标记 `stale`，没有可用快照时返回 503。K 线由后台任务在服务启动时及每天 15:05 自动更新，更新完成后会自动清理监控缓存。
+**自动同步**由[首页快照服务](api/dashboard_routes.py)和[监控接口](api/monitor_routes.py)配合页面脚本实现。打开首页或监控看板时先展示缓存数据，随后立即请求最新数据，并约每 15 秒自动同步一次；标签页切回前台时会立刻同步，后台时暂停轮询。刷新请求携带 `refresh=true`，会跳过首页快照复用、监控数据新鲜度缓存和持仓报价缓存，通过腾讯批量行情更新现价，并复用缓存的 EMA（K 线更新完成后会自动清理）。更新失败时，首页继续返回上次成功快照并标记 `stale`，没有可用快照时返回 503。K 线由后台任务在服务启动时及每天 15:05 自动更新，更新完成后会自动清理监控缓存。
 
 **监控规则**由[监控服务](services/monitor_service.py)和[评分服务](services/monitor_scoring_service.py)实现。估值参考 EPS 预测与配置的市盈率区间，技术状态参考 EMA144 和 EMA188，趋势按相应周期的均线排列判断。动作标签综合估值、技术状态、趋势和是否持仓，统一映射为「分批买入 / 关注 / 持有 / 观望 / 回避」。外部数据可能延迟或缺失，评分和动作标签仅供研究参考。
 
@@ -135,6 +135,7 @@ uv run python app.py
 | `TIDEWATCH_LOG_FILE` | 可选日志文件路径，写入循环轮转的 UTF-8 文件（单文件上限 5MB，保留 3 份） |
 | `SPOT_TIMEOUT_SECONDS`、`SPOT_FAILURE_TTL_SECONDS` | 行情快照单次超时（默认 `10` 秒）与失败后退避时长（默认 `60` 秒） |
 | `QUOTE_HTTP_TIMEOUT_SECONDS`、`QUOTE_TOTAL_TIMEOUT_SECONDS`、`QUOTE_FAILURE_TTL_SECONDS` | 单只报价 HTTP 超时（默认 `5` 秒）、报价总超时（默认 `12` 秒）与失败后退避时长（默认 `30` 秒） |
+| `QUOTE_BATCH_TIMEOUT_SECONDS`、`QUOTE_BATCH_CACHE_TTL_SECONDS` | 腾讯批量行情请求超时（默认 `5` 秒）与短时行情缓存（默认 `3` 秒） |
 | `EPS_TIMEOUT_SECONDS`、`EPS_FAILURE_TTL_SECONDS` | EPS 预测获取超时（默认 `8` 秒）与失败后退避时长（默认 `600` 秒） |
 | `DIVIDEND_FAILURE_TTL_SECONDS` | 分红明细获取失败后的退避时长（默认 `3600` 秒） |
 | `FUNDAMENTAL_TIMEOUT_SECONDS` | 基本面分析获取财务摘要的超时秒数（默认 `20` 秒） |
