@@ -47,7 +47,9 @@ def test_pages_remove_manual_refresh_and_poll_fresh_data():
     assert '/api/dashboard?wait=true' not in index_html
     assert 'rel="preload"' not in index_html
     assert '/api/monitor?refresh=true' in monitor_html
-    assert 'update-kline-btn' in monitor_html
+    assert 'update-kline-btn' not in monitor_html
+    assert '更新 K 线' not in monitor_html
+    assert '/api/monitor/update-kline' not in monitor_html
 
 
 def test_monitor_refresh_bypasses_route_cache(client):

@@ -19,7 +19,6 @@
                 </div>
                 <div class="hero-actions">
                     <span class="last-update" id="update-time">等待同步</span>
-                    <button id="update-kline-btn" class="btn btn-warning">更新 K 线</button>
                 </div>
             </div>
 
@@ -129,7 +128,6 @@
         let refreshTimer = null;
         let isLoading = false;
         let hasLoaded = false;
-        let queuedRefresh = false;
 
         function scheduleNextLoad() {
             clearTimeout(refreshTimer);
@@ -138,12 +136,8 @@
             }
         }
 
-        async function loadData(force = false) {
-            if (document.hidden && !force) return;
-            if (isLoading) {
-                if (force) queuedRefresh = true;
-                return;
-            }
+        async function loadData() {
+            if (isLoading || document.hidden) return;
             isLoading = true;
             clearTimeout(refreshTimer);
             const stamp = document.getElementById('update-time');
@@ -169,12 +163,7 @@
                 }
             } finally {
                 isLoading = false;
-                if (queuedRefresh) {
-                    queuedRefresh = false;
-                    loadData();
-                } else {
-                    scheduleNextLoad();
-                }
+                scheduleNextLoad();
             }
         }
 
@@ -191,54 +180,6 @@
             if (!document.hidden) {
                 clearTimeout(refreshTimer);
                 loadData();
-            }
-        });
-
-        async function waitForKlineUpdate() {
-            for (let attempt = 0; attempt < 600; attempt += 1) {
-                await new Promise(resolve => setTimeout(resolve, 1000));
-                try {
-                    const statusResponse = await fetch('/api/monitor/update-kline/status', { cache: 'no-store' });
-                    const statusResult = await statusResponse.json();
-                    if (statusResult.status !== 'success') continue;
-                    if (!statusResult.data || !statusResult.data.running) {
-                        return statusResult.data || null;
-                    }
-                } catch (error) {
-                    console.error(error);
-                }
-            }
-            return null;
-        }
-
-        document.getElementById('update-kline-btn').addEventListener('click', async () => {
-            const btn = document.getElementById('update-kline-btn');
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 更新中';
-            try {
-                const response = await fetch('/api/monitor/update-kline', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ force_update: true })
-                });
-                const result = await response.json();
-                if (!response.ok || result.status !== 'success') throw new Error(result.detail || result.message || '更新失败');
-                showToast(result.message || 'K 线更新任务已启动', 'success');
-                const status = await waitForKlineUpdate();
-                if (status) {
-                    if (status.success) {
-                        showToast('K 线更新完成，监控数据已同步', 'success');
-                    } else if (status.message) {
-                        showToast(status.message, 'error');
-                    }
-                }
-                await loadData(true);
-            } catch (error) {
-                console.error(error);
-                showToast(error.message || 'K 线更新失败', 'error');
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = '更新 K 线';
             }
         });
     </script>
