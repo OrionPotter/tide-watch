@@ -90,9 +90,16 @@
             return badge(label || '震荡', 'badge-gray-soft');
         }
 
+        function technicalBadge(label) {
+            if (label === '加仓') return badge(label, 'badge-success-soft');
+            if (label === '破位') return badge(label, 'badge-danger-soft');
+            return badge(label || '无信号', 'badge-gray-soft');
+        }
+
         function actionBadge(label) {
             if (label === '分批买入') return badge(label, 'badge-success-soft');
             if (label === '关注') return badge(label, 'badge-primary-soft');
+            if (label === '持有') return badge(label, 'badge-cyan-soft');
             if (label === '观望') return badge(label, 'badge-warning-soft');
             if (label === '回避') return badge(label, 'badge-danger-soft');
             return badge(label || '持有', 'badge-gray-soft');
@@ -125,7 +132,7 @@
                     <td class="text-end mono">${formatMoney(item.reasonable_price_min)} - ${formatMoney(item.reasonable_price_max)}</td>
                     <td class="text-center">${valuationBadge(item.valuation_status)}</td>
                     <td class="text-center">${trendBadge(item.trend)}</td>
-                    <td class="text-center">${badge(item.technical_status || '无信号', 'badge-gray-soft')}</td>
+                    <td class="text-center">${technicalBadge(item.technical_status)}</td>
                     <td class="text-center">${actionBadge(item.action_label)}</td>
                     <td class="text-end mono">${escapeHtml(item.score ?? '-')}</td>
                 </tr>

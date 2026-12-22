@@ -149,6 +149,7 @@
         function actionBadge(label) {
             if (label === '分批买入') return badge(label, 'badge-success-soft');
             if (label === '关注') return badge(label, 'badge-primary-soft');
+            if (label === '持有') return badge(label, 'badge-cyan-soft');
             if (label === '观望') return badge(label, 'badge-warning-soft');
             if (label === '回避') return badge(label, 'badge-danger-soft');
             return badge(label || '持有', 'badge-gray-soft');

@@ -51,13 +51,20 @@ def test_action_mapping(overrides, holding, expected_action, expected_buy, expec
 def test_templates_use_unified_action_labels():
     monitor_html = (ROOT / 'templates' / 'monitor.html').read_text(encoding='utf-8')
     index_html = (ROOT / 'templates' / 'index.html').read_text(encoding='utf-8')
+    styles_css = (ROOT / 'static' / 'styles.css').read_text(encoding='utf-8')
 
     for html in (monitor_html, index_html):
         for label in ('分批买入', '关注', '持有', '观望', '回避'):
             assert f"'{label}'" in html
         for obsolete in ('可分批', '接近买点', '高估谨慎'):
             assert obsolete not in html
+        assert 'badge-cyan-soft' in html
 
     assert 'data-filter="buy">买入机会</button>' in monitor_html
     assert 'item.is_buy_candidate' in monitor_html
     assert 'item.is_risk_stock' in monitor_html
+    assert 'function technicalBadge(label)' in monitor_html
+    assert "if (label === '加仓') return badge(label, 'badge-success-soft');" in monitor_html
+    assert "if (label === '破位') return badge(label, 'badge-danger-soft');" in monitor_html
+    assert 'technicalBadge(item.technical_status)' in monitor_html
+    assert '.badge-cyan-soft' in styles_css
