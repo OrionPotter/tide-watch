@@ -1,6 +1,6 @@
 # Tidewatch
 
-Tidewatch 是一款面向个人投资者的 A 股持仓和行情监控工具。你可以在首页查看持仓盈亏和股息，在监控看板跟踪估值与趋势，再用 K 线分析和交易复盘记录自己的判断。
+Tidewatch 是一款面向个人投资者的 A 股持仓和行情监控工具。你可以在首页查看持仓盈亏和股息，在监控看板跟踪估值与趋势，再用基本面分析和交易复盘记录自己的判断。
 
 基于 Python 3.13、FastAPI、PostgreSQL 和 Jinja2 构建。页面由服务端渲染，无需单独启动前端项目。
 
@@ -74,7 +74,7 @@ uv run python app.py
 | 首页 | `/` | 浏览五项持仓指标、重点股票和持仓预览 |
 | 监控 | `/monitor` | 筛选持仓、接近买点或风险股票，查看估值、均线、趋势和评分 |
 | 工具 | `/tools` | 按股数加权计算买入成本，按日期导出 CSV 或 Excel 格式的 K 线 |
-| 分析 | `/analysis` | 创建并查看日线、周线或月线价格行为报告 |
+| 基本面 | `/analysis` | 基于财务摘要、估值与分红创建并查看基本面研究报告 |
 | 复盘 | `/recaps` | 新建、编辑和回顾交易记录 |
 | 学习 | `/learn` | 阅读 [learn](learn/) 目录中的 Markdown 文章 |
 | 数据管理 | `/admin` | 维护持仓、监控股票和股票列表 |
@@ -106,7 +106,7 @@ uv run python app.py
 | 现金分红 | [同花顺分红明细](services/dividends.py)，按小时缓存 |
 | EPS 预测 | 通过 AKShare 获取同花顺盈利预测 |
 | A 股列表 | 优先使用 AKShare 股票代码表，失败时回退东方财富行情列表 |
-| 价格行为分析 | 优先使用数据库中的 K 线，可选开启联网回退 |
+| 基本面分析 | [基本面分析服务](services/fundamental_analysis_service.py) 通过 AKShare 获取同花顺财务摘要，结合实时行情、EPS 预测、现金分红和监控估值区间 |
 
 **自动同步**由[首页快照服务](api/dashboard_routes.py)和[监控接口](api/monitor_routes.py)配合页面脚本实现。打开首页或监控看板后会立即请求最新数据，并约每 15 秒自动同步一次；标签页切回前台时会立刻同步，后台时暂停轮询。页面请求携带 `refresh=true`，会跳过首页快照复用、监控数据缓存和持仓报价缓存，等待重新计算完成后返回。更新失败时，首页继续返回上次成功快照并标记 `stale`，没有可用快照时返回 503。K 线由后台任务在服务启动时及每天 15:05 自动更新，更新完成后会自动清理监控缓存。
 
@@ -128,15 +128,14 @@ uv run python app.py
 | `KLINE_UPDATE_CONCURRENT` | K 线请求并发数，超时或限流时可调低 |
 | `AUTO_UPDATE_STOCK_LIST` | 每天 12:00 更新股票列表 |
 | `HITHINK_FINANCE_API_KEY` | 可选报价服务密钥，未配置时跳过该服务 |
-| `PRICE_ACTION_SKILL_ROOT` | 价格行为分析规则目录，留空使用仓库内 `skills/price-action` |
-| `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_API_STYLE` | 生成分析报告时使用的模型接口配置 |
+| `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_API_STYLE` | 生成基本面分析报告时使用的模型接口配置 |
 | `OPENAI_MAX_TOKENS`、`OPENAI_TIMEOUT_SECONDS`、`OPENAI_MAX_ATTEMPTS` | 分析模型单次输出上限（默认 `4096`）、请求超时秒数（默认 `60`）和尝试次数（默认 `2`） |
-| `ANALYSIS_ALLOW_NETWORK_FALLBACK` | 本地 K 线不足时是否允许分析模块联网获取行情 |
 | `TIDEWATCH_LOG_FILE` | 可选日志文件路径，写入循环轮转的 UTF-8 文件（单文件上限 5MB，保留 3 份） |
 | `SPOT_TIMEOUT_SECONDS`、`SPOT_FAILURE_TTL_SECONDS` | 行情快照单次超时（默认 `10` 秒）与失败后退避时长（默认 `60` 秒） |
 | `QUOTE_HTTP_TIMEOUT_SECONDS`、`QUOTE_TOTAL_TIMEOUT_SECONDS`、`QUOTE_FAILURE_TTL_SECONDS` | 单只报价 HTTP 超时（默认 `5` 秒）、报价总超时（默认 `12` 秒）与失败后退避时长（默认 `30` 秒） |
 | `EPS_TIMEOUT_SECONDS`、`EPS_FAILURE_TTL_SECONDS` | EPS 预测获取超时（默认 `8` 秒）与失败后退避时长（默认 `600` 秒） |
 | `DIVIDEND_FAILURE_TTL_SECONDS` | 分红明细获取失败后的退避时长（默认 `3600` 秒） |
+| `FUNDAMENTAL_TIMEOUT_SECONDS` | 基本面分析获取财务摘要的超时秒数（默认 `20` 秒） |
 
 价格相关数值统一校验为正数且拒绝 NaN/Infinity。外部行情请求会遵循系统代理环境变量；失败后在退避时间内快速跳过重复请求，避免页面被外部接口拖慢。
 
@@ -146,7 +145,7 @@ uv run python app.py
 
 - **提示 WinError 10048**：端口已被占用。先访问 [localhost:5000](http://localhost:5000/) 检查是否已有实例运行。可在原终端按 Ctrl+C 停止旧实例，或修改 `TIDEWATCH_PORT`。
 - **页面能打开但没有持仓**：检查启动日志中的数据库连接状态、`PG_*` 配置及初始化脚本执行结果。数据库不可用时服务仍可能以降级模式启动。
-- **分析报告缺少行情**：先更新对应股票的 K 线，再检查联网回退和模型配置。若需使用自定义分析规则，请配置 `PRICE_ACTION_SKILL_ROOT`；留空时读取仓库内的 `skills/price-action`。
+- **基本面分析生成失败**：先确认股票代码有效、同花顺财务摘要可访问且模型配置完整；行情、EPS 预测或分红缺失时报告仍可生成，但对应估值和股息部分会标注数据不足。
 - **复盘上传的图片保存在哪里**：图片写入 `static/uploads/recaps/`，该运行目录已加入 `.gitignore`，备份或迁移时请单独保留。
 
 ## 开发与测试

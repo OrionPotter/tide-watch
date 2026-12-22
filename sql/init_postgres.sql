@@ -279,7 +279,7 @@ CREATE TABLE IF NOT EXISTS eps_cache (
 CREATE INDEX IF NOT EXISTS idx_eps_cache_updated_at ON eps_cache(updated_at);
 
 -- ============================================
--- 价格行为分析报告
+-- 基本面分析报告（period 固定为 fundamental，kline_count 记录财务期数）
 -- ============================================
 CREATE TABLE IF NOT EXISTS analysis_reports (
     id SERIAL PRIMARY KEY,
@@ -319,13 +319,3 @@ CREATE TABLE IF NOT EXISTS trade_recaps (
 
 CREATE INDEX IF NOT EXISTS idx_trade_recaps_review_date ON trade_recaps(review_date DESC);
 CREATE INDEX IF NOT EXISTS idx_trade_recaps_stock_code ON trade_recaps(stock_code);
-
-CREATE TABLE IF NOT EXISTS prompt_assets (
-    asset_key VARCHAR(255) PRIMARY KEY,
-    category VARCHAR(50) NOT NULL,
-    source_path TEXT NOT NULL,
-    content TEXT NOT NULL,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_prompt_assets_category ON prompt_assets(category);

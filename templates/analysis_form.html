@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>创建分析 - Tidewatch</title>
+    <title>创建基本面分析 - Tidewatch</title>
     <link href="/static/vendor/bootstrap.min.css" rel="stylesheet">
     <link href="/static/styles.css" rel="stylesheet">
     <link href="/static/navigation.css" rel="stylesheet">
@@ -14,13 +14,13 @@
 <div class="app-shell">
     <section class="hero">
         <div class="hero-head">
-            <div class="hero-title"><h1>创建分析</h1></div>
+            <div class="hero-title"><h1>创建基本面分析</h1></div>
         </div>
 
     </section>
     <section class="surface section section-feature">
         <div class="section-title">
-            <div><h3>发起分析</h3></div>
+            <div><h3>发起基本面分析</h3></div>
             <div class="recap-list-toolbar">
                 <a class="btn btn-outline-secondary" href="/analysis">返回列表</a>
             </div>
@@ -29,20 +29,7 @@
             <div class="mb-3">
                 <label class="form-label" for="analysis-code">股票代码</label>
                 <input class="form-control" id="analysis-code" value="600000" placeholder="如 600000 或 sh600000" required>
-            </div>
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <label class="form-label" for="analysis-period">周期</label>
-                    <select class="form-select" id="analysis-period">
-                        <option value="daily">日线</option>
-                        <option value="weekly">周线</option>
-                        <option value="monthly">月线</option>
-                    </select>
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="analysis-count">K线数量</label>
-                    <input class="form-control" id="analysis-count" type="number" min="20" max="250" value="60">
-                </div>
+                <div class="form-text">将读取同花顺财务摘要、实时行情、EPS 预测、分红明细和监控估值区间，由模型生成基本面研究报告。</div>
             </div>
             <div class="recap-form-actions">
                 <button class="btn btn-primary" type="submit" id="analysis-submit">开始分析</button>
@@ -61,8 +48,6 @@ document.getElementById('analysis-form').addEventListener('submit', async event 
     try {
         const payload = {
             code: document.getElementById('analysis-code').value.trim(),
-            period: document.getElementById('analysis-period').value,
-            count: Number(document.getElementById('analysis-count').value),
         };
         const response = await fetch('/api/analysis', {
             method: 'POST',

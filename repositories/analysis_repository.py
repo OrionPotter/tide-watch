@@ -17,37 +17,6 @@ def _affected_rows(result: str) -> int:
 
 class AnalysisRepository:
     @staticmethod
-    async def upsert_prompt_asset(*, asset_key: str, category: str, source_path: str, content: str) -> None:
-        async with get_db_conn() as conn:
-            await conn.execute(
-                '''
-                INSERT INTO prompt_assets (asset_key, category, source_path, content, updated_at)
-                VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
-                ON CONFLICT (asset_key) DO UPDATE
-                SET category = EXCLUDED.category,
-                    source_path = EXCLUDED.source_path,
-                    content = EXCLUDED.content,
-                    updated_at = CURRENT_TIMESTAMP
-                ''',
-                asset_key,
-                category,
-                source_path,
-                content,
-            )
-
-    @staticmethod
-    async def list_prompt_assets() -> list[dict]:
-        async with get_db_conn() as conn:
-            rows = await conn.fetch(
-                '''
-                SELECT asset_key, category, source_path, content, updated_at
-                FROM prompt_assets
-                ORDER BY category, asset_key
-                '''
-            )
-            return [dict(row) for row in rows]
-
-    @staticmethod
     async def create_report(
         *,
         code: str,
@@ -79,17 +48,30 @@ class AnalysisRepository:
             return row['id']
 
     @staticmethod
-    async def list_reports(limit: int = 50) -> list[dict]:
+    async def list_reports(limit: int = 50, period: str | None = None) -> list[dict]:
         async with get_db_conn() as conn:
-            rows = await conn.fetch(
-                '''
-                SELECT id, code, stock_name, period, kline_count, model_name, created_at
-                FROM analysis_reports
-                ORDER BY created_at DESC
-                LIMIT $1
-                ''',
-                limit,
-            )
+            if period:
+                rows = await conn.fetch(
+                    '''
+                    SELECT id, code, stock_name, period, kline_count, model_name, created_at
+                    FROM analysis_reports
+                    WHERE period = $2
+                    ORDER BY created_at DESC
+                    LIMIT $1
+                    ''',
+                    limit,
+                    period,
+                )
+            else:
+                rows = await conn.fetch(
+                    '''
+                    SELECT id, code, stock_name, period, kline_count, model_name, created_at
+                    FROM analysis_reports
+                    ORDER BY created_at DESC
+                    LIMIT $1
+                    ''',
+                    limit,
+                )
             return [dict(row) for row in rows]
 
     @staticmethod

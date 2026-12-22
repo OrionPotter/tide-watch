@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from schemas.analysis import AnalysisRequest
-from services.price_action_service import PriceActionService
+from services.fundamental_analysis_service import FundamentalAnalysisService
 from utils.api_helpers import INTERNAL_ERROR_MESSAGE, current_timestamp, success_response
 from utils.db import DatabaseUnavailableError
 from utils.logger import get_logger
@@ -13,14 +13,14 @@ analysis_router = APIRouter()
 @analysis_router.get('')
 async def list_analysis_reports():
     logger.info('GET /api/analysis')
-    reports = await PriceActionService.list_reports()
+    reports = await FundamentalAnalysisService.list_reports()
     return success_response(timestamp=current_timestamp(), data={'reports': reports})
 
 
 @analysis_router.get('/{report_id}')
 async def get_analysis_report(report_id: int):
     logger.info(f'GET /api/analysis/{report_id}')
-    report = await PriceActionService.get_report(report_id)
+    report = await FundamentalAnalysisService.get_report(report_id)
     if report is None:
         raise HTTPException(status_code=404, detail='分析记录不存在')
     return success_response(timestamp=current_timestamp(), data={'report': report})
@@ -30,11 +30,7 @@ async def get_analysis_report(report_id: int):
 async def create_analysis_report(payload: AnalysisRequest):
     logger.info(f'POST /api/analysis {payload.code}')
     try:
-        result = await PriceActionService.generate_analysis(
-            code=payload.code,
-            count=payload.count,
-            period=payload.period,
-        )
+        result = await FundamentalAnalysisService.generate_analysis(code=payload.code)
         return success_response(timestamp=current_timestamp(), data=result)
     except DatabaseUnavailableError:
         raise
@@ -48,10 +44,10 @@ async def create_analysis_report(payload: AnalysisRequest):
 @analysis_router.delete('/{report_id}')
 async def delete_analysis_report(report_id: int):
     logger.info(f'DELETE /api/analysis/{report_id}')
-    report = await PriceActionService.get_report(report_id)
+    report = await FundamentalAnalysisService.get_report(report_id)
     if report is None:
         raise HTTPException(status_code=404, detail='分析记录不存在')
-    deleted = await PriceActionService.delete_report(report_id)
+    deleted = await FundamentalAnalysisService.delete_report(report_id)
     if not deleted:
         raise HTTPException(status_code=404, detail='分析记录不存在')
     return success_response(timestamp=current_timestamp(), message='分析记录已删除')

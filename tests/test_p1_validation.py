@@ -122,12 +122,12 @@ class TestMonitorValidation:
 
 class TestAnalysisValidation:
     @pytest.mark.parametrize('payload', [
-        {'code': 'sh600900', 'period': 'hourly', 'count': 60},
-        {'code': 'sh600900', 'period': 'daily', 'count': 10},
-        {'code': 'sh600900', 'period': 'daily', 'count': 251},
+        {},
+        {'code': ''},
+        {'code': 'sh600900000000000000000000'},
     ])
     def test_create_rejects_invalid_payload(self, client, payload):
-        with patch('services.price_action_service.PriceActionService.generate_analysis', new_callable=AsyncMock) as mock_generate:
+        with patch('services.fundamental_analysis_service.FundamentalAnalysisService.generate_analysis', new_callable=AsyncMock) as mock_generate:
             response = client.post('/api/analysis', json=payload)
         assert response.status_code == 422
         mock_generate.assert_not_awaited()
@@ -177,8 +177,8 @@ class TestDatabaseUnavailablePropagation:
         assert response.status_code == 503
 
     def test_analysis_returns_503(self, client):
-        with patch('services.price_action_service.PriceActionService.generate_analysis', new_callable=AsyncMock) as mock_generate:
+        with patch('services.fundamental_analysis_service.FundamentalAnalysisService.generate_analysis', new_callable=AsyncMock) as mock_generate:
             mock_generate.side_effect = DatabaseUnavailableError('down')
-            response = client.post('/api/analysis', json={'code': 'sh600900', 'period': 'daily', 'count': 60})
+            response = client.post('/api/analysis', json={'code': 'sh600900'})
         assert response.status_code == 503
         assert response.json()['detail'] == DATABASE_UNAVAILABLE_MESSAGE

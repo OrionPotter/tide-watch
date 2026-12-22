@@ -6,7 +6,6 @@ from pydantic import Field
 from utils.stock_code import normalize_stock_code
 
 Timeframe = Literal['1d', '2d', '3d']
-AnalysisPeriod = Literal['daily', 'weekly', 'monthly']
 
 PositivePrice = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 PositiveShares = Annotated[int, Field(gt=0, le=10**12)]
