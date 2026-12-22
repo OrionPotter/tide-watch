@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock, patch
 
+from services.dashboard_service import DashboardService
 from utils.api_helpers import INTERNAL_ERROR_MESSAGE
 
 
@@ -67,3 +68,32 @@ class TestDashboardRoutes:
 
             assert response.status_code == 500
             assert response.json()['detail'] == INTERNAL_ERROR_MESSAGE
+
+    def test_focus_stocks_fill_to_six_by_score(self):
+        monitor_stocks = [
+            {
+                'code': f'sh60000{index}',
+                'name': f'Stock {index}',
+                'score': 30 + index,
+                'is_focus': False,
+                'is_buy_candidate': False,
+                'is_risk_stock': False,
+                'is_holding': False,
+            }
+            for index in range(8)
+        ]
+        monitor_stocks[0].update({'score': 50, 'is_focus': True})
+        monitor_stocks[1].update({'score': 40, 'is_focus': True})
+
+        payload = DashboardService.build_payload(monitor_stocks, [], {})
+
+        assert len(payload['focus_stocks']) == 6
+        assert [stock['code'] for stock in payload['focus_stocks']] == [
+            'sh600000',
+            'sh600001',
+            'sh600007',
+            'sh600006',
+            'sh600005',
+            'sh600004',
+        ]
+        assert payload['system_status']['focus_count'] == 6

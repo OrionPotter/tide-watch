@@ -13,10 +13,14 @@ class DashboardService:
         portfolio_summary: dict[str, Any],
     ) -> dict[str, Any]:
         focus_stocks = sorted(
-            [stock for stock in monitor_stocks if stock.get('is_focus')],
-            key=lambda item: (item.get('score', 0), item.get('is_holding', False)),
+            monitor_stocks,
+            key=lambda item: (
+                bool(item.get('is_focus')),
+                item.get('score', 0),
+                bool(item.get('is_holding', False)),
+            ),
             reverse=True,
-        )[:10]
+        )[:6]
         buy_candidates = sorted(
             [stock for stock in monitor_stocks if stock.get('is_buy_candidate')],
             key=lambda item: (item.get('score', 0), item.get('current_price', 0)),
