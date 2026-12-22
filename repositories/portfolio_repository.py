@@ -2,8 +2,14 @@
 from utils.db import get_db_conn
 from models.stock import Stock
 from utils.logger import get_logger
+from utils.stock_code import normalize_stock_code, stock_code_variants
 
 logger = get_logger('portfolio_repository')
+
+
+def _affected_rows(result: str) -> bool:
+    parts = (result or '').split()
+    return bool(parts and parts[-1].isdigit() and int(parts[-1]) > 0)
 
 
 class StockRepository:
@@ -12,7 +18,7 @@ class StockRepository:
     @staticmethod
     async def get_all():
         """获取所有股票"""
-        logger.info("SQL: SELECT id, code, name, cost_price, shares FROM portfolio ORDER BY code")
+        logger.info("SQL: 查询全部持仓股票")
         async with get_db_conn() as conn:
             rows = await conn.fetch('SELECT id, code, name, cost_price, shares FROM portfolio ORDER BY code')
             logger.info(f"SQL: 查询返回 {len(rows)} 条记录")
@@ -24,11 +30,20 @@ class StockRepository:
     @staticmethod
     async def get_by_code(code):
         """根据代码获取单只股票"""
-        logger.info(f"SQL: SELECT id, code, name, cost_price, shares FROM portfolio WHERE code = '{code}'")
+        variants = stock_code_variants(code)
+        normalized = variants[0] if variants else code
+        logger.info("SQL: 查询单只持仓股票 %s", normalized)
         async with get_db_conn() as conn:
-            row = await conn.fetchrow('SELECT id, code, name, cost_price, shares FROM portfolio WHERE code = $1', code)
+            row = await conn.fetchrow(
+                '''SELECT id, code, name, cost_price, shares FROM portfolio
+                   WHERE code = ANY($1)
+                   ORDER BY CASE WHEN code = $2 THEN 0 ELSE 1 END
+                   LIMIT 1''',
+                variants,
+                normalized,
+            )
             if row:
-                logger.info(f"SQL: 查询返回 1 条记录")
+                logger.info("SQL: 查询返回 1 条记录")
                 return Stock(id=row['id'], code=row['code'], name=row['name'], cost_price=row['cost_price'], shares=row['shares'])
             logger.info("SQL: 查询返回 0 条记录")
             return None
@@ -36,38 +51,71 @@ class StockRepository:
     @staticmethod
     async def add(code, name, cost_price, shares):
         """添加股票"""
-        logger.info(f"SQL: INSERT INTO portfolio (code, name, cost_price, shares) VALUES ('{code}', '{name}', {cost_price}, {shares})")
+        normalized_code = normalize_stock_code(code)
+        logger.info("SQL: 新增持仓股票 %s", normalized_code)
         async with get_db_conn() as conn:
             try:
                 await conn.execute(
                     'INSERT INTO portfolio (code, name, cost_price, shares) VALUES ($1, $2, $3, $4)',
-                    code, name, cost_price, shares
+                    normalized_code, name, cost_price, shares
                 )
-                logger.info(f"SQL: 插入成功")
+                logger.info("SQL: 插入成功")
                 return True, "添加成功"
             except Exception as e:
-                logger.error(f"SQL: 插入失败: {str(e)}")
+                logger.error(f"SQL: 插入失败: {e}")
                 if 'unique' in str(e).lower() or 'duplicate' in str(e).lower():
                     return False, "股票代码已存在"
-                return False, str(e)
+                return False, "添加持仓失败，请稍后重试"
 
     @staticmethod
-    async def update(code, name, cost_price, shares):
-        """更新股票"""
-        logger.info(f"SQL: UPDATE portfolio SET name = '{name}', cost_price = {cost_price}, shares = {shares} WHERE code = '{code}'")
+    async def update(code, name=None, cost_price=None, shares=None):
+        """更新股票（仅更新提供的字段）"""
+        fields = []
+        values = []
+        for column, value in (('name', name), ('cost_price', cost_price), ('shares', shares)):
+            if value is not None:
+                fields.append(column)
+                values.append(value)
+        if not fields:
+            return False
+
+        variants = stock_code_variants(code)
+        assignments = ', '.join(f'{column} = ${index + 1}' for index, column in enumerate(fields))
+        variants_index = len(values) + 1
+        normalized = variants[0] if variants else code
+        params = [*values, variants, normalized]
+        logger.info("SQL: 更新持仓股票 %s 字段 %s", normalized, ','.join(fields))
         async with get_db_conn() as conn:
             result = await conn.execute(
-                'UPDATE portfolio SET name = $1, cost_price = $2, shares = $3 WHERE code = $4',
-                name, cost_price, shares, code
+                f'''UPDATE portfolio SET {assignments}
+                    WHERE code = ANY(${variants_index})
+                    AND code = (
+                        SELECT code FROM portfolio
+                        WHERE code = ANY(${variants_index})
+                        ORDER BY CASE WHEN code = ${variants_index + 1} THEN 0 ELSE 1 END
+                        LIMIT 1
+                    )''',
+                *params,
             )
-            logger.info(f"SQL: 更新成功")
-            return 'UPDATE 1' in result
+            logger.info("SQL: 更新完成: %s", result)
+            return _affected_rows(result)
 
     @staticmethod
     async def delete(code):
         """删除股票"""
-        logger.info(f"SQL: DELETE FROM portfolio WHERE code = '{code}'")
+        variants = stock_code_variants(code)
+        logger.info("SQL: 删除持仓股票 %s", variants[0] if variants else code)
         async with get_db_conn() as conn:
-            result = await conn.execute('DELETE FROM portfolio WHERE code = $1', code)
-            logger.info(f"SQL: 删除成功")
-            return 'DELETE 1' in result
+            result = await conn.execute(
+                '''DELETE FROM portfolio
+                   WHERE code = (
+                       SELECT code FROM portfolio
+                       WHERE code = ANY($1)
+                       ORDER BY CASE WHEN code = $2 THEN 0 ELSE 1 END
+                       LIMIT 1
+                   )''',
+                variants,
+                variants[0] if variants else code,
+            )
+            logger.info("SQL: 删除完成: %s", result)
+            return _affected_rows(result)

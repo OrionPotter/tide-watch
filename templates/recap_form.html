@@ -153,7 +153,10 @@ function fillForm(record) {
     document.getElementById('current-image-box').classList.toggle('d-none', !record.image_path);
     document.getElementById('remove-image-box').classList.toggle('d-none', !record.image_path);
     document.getElementById('remove-image').checked = false;
-    document.getElementById('current-image-box').innerHTML = record.image_path ? `<a href="${record.image_path}" target="_blank" rel="noreferrer">当前截图</a>` : '';
+    const imageUrl = safeUrl(record.image_path, ['http:', 'https:']);
+    document.getElementById('current-image-box').innerHTML = imageUrl
+        ? `<a href="${escapeHtml(imageUrl)}" target="_blank" rel="noreferrer">当前截图</a>`
+        : '';
 }
 
 async function loadRecordIfNeeded() {

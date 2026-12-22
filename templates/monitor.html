@@ -70,7 +70,7 @@
         }
 
         function badge(text, tone) {
-            return `<span class="badge-soft ${tone}">${text}</span>`;
+            return `<span class="badge-soft ${tone}">${escapeHtml(text)}</span>`;
         }
 
         function valuationBadge(label) {
@@ -97,7 +97,7 @@
             if (activeFilter === 'all') return items;
             if (activeFilter === 'holding') return items.filter(item => item.is_holding);
             if (activeFilter === 'buy') return items.filter(item => ['可分批', '接近买点'].includes(item.action_label));
-            if (activeFilter === 'risk') return items.filter(item => item.risk_level === 'high' || item.action_label === '风险');
+            if (activeFilter === 'risk') return items.filter(item => ['high', 'medium'].includes(item.risk_level) || item.action_label === '风险');
             return items;
         }
 
@@ -114,14 +114,14 @@
             }
             tbody.innerHTML = items.map(item => `
                 <tr>
-                    <td><strong>${item.name}</strong><div class="text-muted small">${item.code}</div></td>
+                    <td><strong>${escapeHtml(item.name)}</strong><div class="text-muted small">${escapeHtml(item.code)}</div></td>
                     <td class="text-end mono">${formatMoney(item.current_price)}</td>
                     <td class="text-end mono">${formatMoney(item.reasonable_price_min)} - ${formatMoney(item.reasonable_price_max)}</td>
                     <td class="text-center">${valuationBadge(item.valuation_status)}</td>
                     <td class="text-center">${trendBadge(item.trend)}</td>
                     <td class="text-center">${badge(item.technical_status || '无信号', 'badge-gray-soft')}</td>
                     <td class="text-center">${actionBadge(item.action_label)}</td>
-                    <td class="text-end mono">${item.score ?? '-'}</td>
+                    <td class="text-end mono">${escapeHtml(item.score ?? '-')}</td>
                 </tr>
             `).join('');
         }
@@ -157,6 +157,20 @@
 
         document.addEventListener('DOMContentLoaded', loadData);
         document.getElementById('refresh-btn').addEventListener('click', loadData);
+
+        async function waitForKlineUpdate() {
+            for (let attempt = 0; attempt < 400; attempt += 1) {
+                await new Promise(resolve => setTimeout(resolve, 1500));
+                const statusResponse = await fetch('/api/monitor/update-kline/status');
+                const statusResult = await statusResponse.json();
+                if (statusResult.status !== 'success') continue;
+                if (!statusResult.data || !statusResult.data.running) {
+                    return statusResult.data || null;
+                }
+            }
+            return null;
+        }
+
         document.getElementById('update-kline-btn').addEventListener('click', async () => {
             const btn = document.getElementById('update-kline-btn');
             btn.disabled = true;
@@ -168,12 +182,20 @@
                     body: JSON.stringify({ force_update: true })
                 });
                 const result = await response.json();
-                if (result.status !== 'success') throw new Error('更新失败');
-                showToast('K 线更新任务已启动', 'success');
+                if (result.status !== 'success') throw new Error(result.detail || result.message || '更新失败');
+                showToast(result.message || 'K 线更新任务已启动', 'success');
+                const status = await waitForKlineUpdate();
+                if (status) {
+                    if (status.success) {
+                        showToast('K 线更新完成', 'success');
+                    } else if (status.message) {
+                        showToast(status.message, 'error');
+                    }
+                }
                 await loadData();
             } catch (error) {
                 console.error(error);
-                showToast('K 线更新失败', 'error');
+                showToast(error.message || 'K 线更新失败', 'error');
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = '更新 K 线';

@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+INTERNAL_ERROR_MESSAGE = '服务暂时不可用，请稍后重试'
+
 
 def clean_nan_values(value: Any) -> Any:
     """Recursively replace NaN values with None for JSON-safe responses."""

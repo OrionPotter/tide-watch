@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 
 from schemas.analysis import AnalysisRequest
 from services.price_action_service import PriceActionService
-from utils.api_helpers import current_timestamp, success_response
+from utils.api_helpers import INTERNAL_ERROR_MESSAGE, current_timestamp, success_response
 from utils.logger import get_logger
 
 logger = get_logger('analysis_routes')
@@ -38,8 +38,8 @@ async def create_analysis_report(payload: AnalysisRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        logger.error(f'POST /api/analysis failed: {exc}')
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.exception('POST /api/analysis failed: %s', exc)
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
 
 
 @analysis_router.delete('/{report_id}')

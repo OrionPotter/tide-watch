@@ -83,3 +83,6 @@ Thumbs.db
 tmp/
 logs/
 output/
+
+# ---- Runtime Uploads ----
+static/uploads/

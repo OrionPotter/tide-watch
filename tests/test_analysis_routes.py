@@ -1,5 +1,7 @@
 from unittest.mock import AsyncMock, patch
 
+from utils.api_helpers import INTERNAL_ERROR_MESSAGE
+
 
 class TestAnalysisRoutes:
     def test_list_analysis_reports_success(self, client):
@@ -78,7 +80,7 @@ class TestAnalysisRoutes:
             response = client.post('/api/analysis', json=payload)
 
         assert response.status_code == 500
-        assert response.json()['detail'] == 'analysis failed'
+        assert response.json()['detail'] == INTERNAL_ERROR_MESSAGE
 
     def test_delete_analysis_report_success(self, client):
         with patch('services.price_action_service.PriceActionService.get_report', new_callable=AsyncMock) as mock_get, \

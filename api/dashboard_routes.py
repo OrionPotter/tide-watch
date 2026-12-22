@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from services.dashboard_service import DashboardService
 from services.monitor_service import MonitorService
-from utils.api_helpers import current_timestamp, success_response
+from utils.api_helpers import INTERNAL_ERROR_MESSAGE, current_timestamp, success_response
 from utils.logger import get_logger
 
 logger = get_logger('dashboard_routes')
@@ -82,4 +82,4 @@ async def get_dashboard(request: Request, refresh: bool = False, wait: bool = Fa
         raise
     except Exception as exc:
         logger.error(f'GET /api/dashboard failed: {exc}')
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)

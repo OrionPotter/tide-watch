@@ -9,7 +9,9 @@ import time
 from dotenv import load_dotenv
 from repositories.cache_repository import MonitorDataCacheRepository
 from repositories.eps_cache_repository import EpsCacheRepository
+from utils.kline_utils import resample_kline
 from utils.logger import get_logger
+from utils.stock_code import normalize_stock_code, strip_stock_prefix
 
 load_dotenv()
 
@@ -41,13 +43,7 @@ class DataService:
             return df
 
         try:
-            if stock_code.startswith('sh'):
-                symbol = 'sh' + stock_code[2:]
-            elif stock_code.startswith('sz'):
-                symbol = 'sz' + stock_code[2:]
-            else:
-                symbol = 'sh' + stock_code if stock_code.startswith('6') else 'sz' + stock_code
-
+            symbol = normalize_stock_code(stock_code)
             logger.info(f'使用 API 获取 {stock_code} 的 K 线数据')
             loop = asyncio.get_event_loop()
             df = await loop.run_in_executor(
@@ -59,25 +55,18 @@ class DataService:
                 logger.warning(f'获取 {stock_code} K 线数据为空')
                 return None
 
-            if period == '2d':
-                df['date'] = pd.to_datetime(df['date'])
-                df = df.set_index('date')
-                df = df.resample('2B').agg({
-                    'open': 'first', 'close': 'last', 'high': 'max', 'low': 'min', 'amount': 'sum'
-                }).dropna()
-                df = df.reset_index()
-                df['date'] = df['date'].dt.strftime('%Y-%m-%d')
-            elif period == '3d':
-                df['date'] = pd.to_datetime(df['date'])
-                df = df.set_index('date')
-                df = df.resample('3B').agg({
-                    'open': 'first', 'close': 'last', 'high': 'max', 'low': 'min', 'amount': 'sum'
-                }).dropna()
-                df = df.reset_index()
-                df['date'] = df['date'].dt.strftime('%Y-%m-%d')
-
             if 'date' in df.columns and 'close' in df.columns:
                 df = df.rename(columns={'date': '日期', 'open': '开盘', 'close': '收盘', 'high': '最高', 'low': '最低'})
+
+            df = resample_kline(df, period, {
+                'date': '日期',
+                'open': '开盘',
+                'close': '收盘',
+                'high': '最高',
+                'low': '最低',
+                'volume': 'volume',
+                'amount': 'amount',
+            })
 
             if len(df) > count:
                 df = df.tail(count)
@@ -119,9 +108,7 @@ class DataService:
 
     @staticmethod
     def _strip_exchange_prefix(stock_code):
-        if stock_code.startswith('sh') or stock_code.startswith('sz'):
-            return stock_code[2:]
-        return stock_code
+        return strip_stock_prefix(stock_code)
 
     @staticmethod
     def _get_reasonable_pe_range(monitor_config):
@@ -210,6 +197,7 @@ class DataService:
         if current_price is None:
             logger.warning(f'无法获取 {stock_code} 的当前价格')
             return None
+        kline_data = resample_kline(kline_data, timeframe)
         if kline_data is None or len(kline_data) < 188:
             logger.warning(f'无法获取 {stock_code} 的足够 K 线数据')
             return None
@@ -251,13 +239,14 @@ class DataService:
         from services.portfolio_service import PortfolioService
         try:
             _, current_price, _, _ = await PortfolioService.get_real_time_price_async(stock.code)
-            kline_data = await DataService.get_stock_kline_data(stock.code, stock.timeframe)
+            kline_data = await DataService.get_stock_kline_data(stock.code, '1d', count=1000)
+            eps_forecast = await DataService.get_eps_forecast_async(stock.code)
             return DataService._build_monitor_result_from_market_data(
                 stock,
                 monitor_config,
                 kline_data,
                 current_price,
-                DataService.get_eps_forecast(stock.code),
+                eps_forecast,
             )
         except Exception as exc:
             logger.error(f'处理 {stock.code} 时出错: {exc}')
@@ -272,7 +261,7 @@ class DataService:
                 return DataService._extract_cached_monitor_result(stock, monitor_config, cached)
 
             _, current_price, _, _ = await PortfolioService.get_real_time_price_async(stock.code)
-            kline_data = await DataService.get_stock_kline_data(stock.code, stock.timeframe)
+            kline_data = await DataService.get_stock_kline_data(stock.code, '1d', count=1000)
             return DataService._build_monitor_result_from_market_data(stock, monitor_config, kline_data, current_price)
         except Exception as exc:
             logger.error(f'处理 {stock.code} 时出错: {exc}')
@@ -306,6 +295,7 @@ class DataService:
                 uncached_stocks.append(stock)
 
         logger.info(f'从缓存获取 {len(cached_results)} 只股票，需要重新获取 {len(uncached_stocks)} 只股票')
+        new_results = []
 
         if uncached_stocks:
             uncached_codes = [stock.code for stock in uncached_stocks]
@@ -337,34 +327,11 @@ class DataService:
                 if isinstance(result, Exception):
                     logger.error(f'处理异常: {result}')
                 elif result:
-                    cached_results.append(result)
+                    new_results.append(result)
                     logger.debug(f"成功处理 {result['code']} {result['name']}")
 
-        cache_save_start = time.time()
-        cache_data_list = []
-        for result in cached_results:
-            cache_data_list.append({
-                'code': result['code'],
-                'timeframe': result['timeframe'],
-                'current_price': result['current_price'],
-                'ema144': result['ema144'],
-                'ema188': result['ema188'],
-                'ema5': result['ema5'],
-                'ema10': result['ema10'],
-                'ema20': result['ema20'],
-                'ema30': result['ema30'],
-                'ema60': result['ema60'],
-                'ema7': result['ema7'],
-                'ema21': result['ema21'],
-                'ema42': result['ema42'],
-                'eps_forecast': result['eps_forecast']
-            })
-
-        if cache_data_list:
-            await MonitorDataCacheRepository.save_batch(cache_data_list)
-            logger.info(f'批量保存缓存数据，耗时: {time.time() - cache_save_start:.2f}s')
-
-        all_stocks_need_eps = [result for result in cached_results if result.get('eps_forecast') is None]
+        all_results = cached_results + new_results
+        all_stocks_need_eps = [result for result in all_results if result.get('eps_forecast') is None]
         if all_stocks_need_eps:
             eps_start = time.time()
             logger.info(f'开始批量获取 {len(all_stocks_need_eps)} 只股票的 EPS 预测...')
@@ -401,6 +368,31 @@ class DataService:
 
             logger.info(f'批量获取 EPS 完成，耗时: {time.time() - eps_start:.2f}s')
 
+        # 仅写入本次重新计算的记录，避免刷新已有缓存的 created_at 导致缓存永不过期
+        cache_data_list = []
+        for result in new_results:
+            cache_data_list.append({
+                'code': result['code'],
+                'timeframe': result['timeframe'],
+                'current_price': result['current_price'],
+                'ema144': result['ema144'],
+                'ema188': result['ema188'],
+                'ema5': result['ema5'],
+                'ema10': result['ema10'],
+                'ema20': result['ema20'],
+                'ema30': result['ema30'],
+                'ema60': result['ema60'],
+                'ema7': result['ema7'],
+                'ema21': result['ema21'],
+                'ema42': result['ema42'],
+                'eps_forecast': result['eps_forecast'],
+            })
+
+        if cache_data_list:
+            cache_save_start = time.time()
+            await MonitorDataCacheRepository.save_batch(cache_data_list)
+            logger.info(f'批量保存缓存数据，耗时: {time.time() - cache_save_start:.2f}s')
+
         elapsed = time.time() - start_time
-        logger.info(f'获取监控数据完成，共 {len(cached_results)} 只股票，耗时: {elapsed:.2f}s')
-        return cached_results
+        logger.info(f'获取监控数据完成，共 {len(all_results)} 只股票，耗时: {elapsed:.2f}s')
+        return all_results

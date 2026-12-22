@@ -1,6 +1,7 @@
+from datetime import datetime
 from fastapi import APIRouter, HTTPException
 from services.stock_list_service import StockListService
-from datetime import datetime
+from utils.api_helpers import INTERNAL_ERROR_MESSAGE
 from utils.logger import get_logger
 
 logger = get_logger('stock_list_routes')
@@ -23,8 +24,8 @@ async def get_stock_list():
         logger.info(f"GET /api/stock-list - 返回成功，股票数量: {len(stocks)}")
         return result
     except Exception as e:
-        logger.error(f"GET /api/stock-list - 请求失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"GET /api/stock-list - 请求失败: {e}")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
 
 
 @stock_list_router.get('/count')
@@ -41,8 +42,8 @@ async def get_stock_count():
         logger.info(f"GET /api/stock-list/count - 返回成功，股票总数: {count}")
         return result
     except Exception as e:
-        logger.error(f"GET /api/stock-list/count - 请求失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"GET /api/stock-list/count - 请求失败: {e}")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
 
 
 @stock_list_router.get('/{code}')
@@ -59,14 +60,13 @@ async def get_stock_by_code(code: str):
             }
             logger.info(f"GET /api/stock-list/{code} - 返回成功")
             return result
-        else:
-            logger.warning(f"GET /api/stock-list/{code} - 股票不存在")
-            raise HTTPException(status_code=404, detail="股票不存在")
+        logger.warning(f"GET /api/stock-list/{code} - 股票不存在")
+        raise HTTPException(status_code=404, detail="股票不存在")
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"GET /api/stock-list/{code} - 请求失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"GET /api/stock-list/{code} - 请求失败: {e}")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
 
 
 @stock_list_router.get('/search/{keyword}')
@@ -84,8 +84,8 @@ async def search_stocks(keyword: str):
         logger.info(f"GET /api/stock-list/search/{keyword} - 返回成功，匹配数量: {len(stocks)}")
         return result
     except Exception as e:
-        logger.error(f"GET /api/stock-list/search/{keyword} - 请求失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"GET /api/stock-list/search/{keyword} - 请求失败: {e}")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
 
 
 @stock_list_router.post('/update')
@@ -102,5 +102,5 @@ async def update_stock_list():
         logger.info(f"POST /api/stock-list/update - 返回成功: {message}")
         return result
     except Exception as e:
-        logger.error(f"POST /api/stock-list/update - 请求失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"POST /api/stock-list/update - 请求失败: {e}")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)

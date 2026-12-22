@@ -115,7 +115,7 @@ async function loadRecaps() {
                 </td>
                 <td>${escapeHtml(record.strategy_tag || '未分类')}</td>
                 <td class="mono ${Number(record.profit_amount) > 0 ? 'status-positive' : Number(record.profit_amount) < 0 ? 'status-negative' : ''}">${formatMoney(record.profit_amount)}</td>
-                <td class="mono">${record.risk_reward_ratio ?? '-'}</td>
+                <td class="mono">${escapeHtml(record.risk_reward_ratio ?? '-')}</td>
                 <td>
                     <span class="badge-soft ${record.is_success ? 'badge-success-soft' : 'badge-danger-soft'}">${formatBool(record.is_success)}</span>
                 </td>

@@ -1,5 +1,8 @@
 ﻿import pytest
 import asyncio
+import shutil
+import tempfile
+from pathlib import Path
 from fastapi.testclient import TestClient
 from fastapi import FastAPI
 from unittest.mock import AsyncMock, patch
@@ -8,6 +11,13 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 pytest_plugins = ('pytest_asyncio',)
+
+
+@pytest.fixture
+def work_dir():
+    path = Path(tempfile.mkdtemp(prefix='tidewatch-test-'))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
 
 
 @pytest.fixture(scope='session')

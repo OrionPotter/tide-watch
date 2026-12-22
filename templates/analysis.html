@@ -102,8 +102,8 @@ async function loadAnalyses() {
                     <a class="recap-link" href="/analysis/${report.id}"><strong>${escapeHtml(report.stock_name || report.code)}</strong></a>
                     <div class="text-muted small mono">${escapeHtml(report.code)}</div>
                 </td>
-                <td>${periodLabel(report.period)}</td>
-                <td class="text-end mono">${report.kline_count ?? '-'}</td>
+                <td>${escapeHtml(periodLabel(report.period))}</td>
+                <td class="text-end mono">${escapeHtml(report.kline_count ?? '-')}</td>
                 <td>${escapeHtml(report.model_name || '-')}</td>
                 <td class="text-end">
                     <div class="recap-row-actions">

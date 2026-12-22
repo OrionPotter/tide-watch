@@ -62,7 +62,7 @@ async function loadReport() {
         const report = result.data.report;
         document.getElementById('analysis-title').textContent = `${report.stock_name || report.code} 分析`;
         meta.textContent = `${formatDateCompact(report.created_at)} / ${periodLabel(report.period)} / ${report.kline_count} 根 / ${report.model_name}`;
-        content.innerHTML = marked.parse(report.analysis_markdown || '');
+        content.innerHTML = renderSafeMarkdown(report.analysis_markdown || '');
     } catch (error) {
         console.error(error);
         meta.textContent = '加载失败';

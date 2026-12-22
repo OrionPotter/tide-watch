@@ -52,7 +52,7 @@
 
     <section class="surface section">
         <div class="panel-card">
-            <div class="panel-card-header"><div><h4>监控股票管理</h4></div></div>
+            <div class="panel-card-header"><div><h4 id="monitor-form-title">监控股票管理</h4></div></div>
             <div class="panel-card-body">
                 <form id="monitor-form" class="form-panel">
                     <div class="row g-3 align-items-end">
@@ -76,15 +76,16 @@
 
 </div>
 
+<script src="/static/ui.js"></script>
 <script>
 let editingStock = null;
 let editingMonitorStock = null;
 
 function formatMoney(num) {
     if (num === undefined || num === null) return '-';
-    return num.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return Number(num).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-function softBadge(text, tone) { return `<span class="badge-soft ${tone}">${text}</span>`; }
+function softBadge(text, tone) { return `<span class="badge-soft ${tone}">${escapeHtml(text)}</span>`; }
 function updateMetrics({ stocks = 0, monitors = 0, enabledMonitors = 0 }) {
     document.getElementById('metric-stocks').textContent = stocks;
     document.getElementById('metric-monitors').textContent = monitors;
@@ -104,14 +105,16 @@ async function loadStocks() {
             items.forEach(stock => {
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
-                    <td class="mono">${stock.code}</td>
-                    <td><strong>${stock.name}</strong></td>
+                    <td class="mono">${escapeHtml(stock.code)}</td>
+                    <td><strong>${escapeHtml(stock.name)}</strong></td>
                     <td class="text-end mono">${formatMoney(stock.cost_price)}</td>
-                    <td class="text-end mono">${stock.shares.toLocaleString()}</td>
+                    <td class="text-end mono">${Number(stock.shares || 0).toLocaleString()}</td>
                     <td class="text-end">
-                        <button class="btn btn-sm btn-outline-primary me-2" onclick="editStock(${JSON.stringify(stock).replace(/"/g, '&quot;')})">编辑</button>
-                        <button class="btn btn-sm btn-outline-danger" onclick="deleteStock('${stock.code}')">删除</button>
+                        <button class="btn btn-sm btn-outline-primary me-2" data-action="edit">编辑</button>
+                        <button class="btn btn-sm btn-outline-danger" data-action="delete">删除</button>
                     </td>`;
+                tr.querySelector('[data-action="edit"]').addEventListener('click', () => editStock(stock));
+                tr.querySelector('[data-action="delete"]').addEventListener('click', () => deleteStock(stock.code));
                 tbody.appendChild(tr);
             });
         }
@@ -179,16 +182,19 @@ async function loadMonitorStocks() {
                 const tr = document.createElement('tr');
                 const statusBadge = stock.enabled ? softBadge('启用', 'badge-success-soft') : softBadge('禁用', 'badge-gray-soft');
                 tr.innerHTML = `
-                    <td class="mono">${stock.code}</td>
-                    <td><strong>${stock.name}</strong></td>
+                    <td class="mono">${escapeHtml(stock.code)}</td>
+                    <td><strong>${escapeHtml(stock.name)}</strong></td>
                     <td class="text-center">${softBadge(timeframeMap[stock.timeframe] || stock.timeframe, 'badge-primary-soft')}</td>
-                    <td class="text-end mono">${stock.reasonable_pe_min || 15} - ${stock.reasonable_pe_max || 20}</td>
+                    <td class="text-end mono">${escapeHtml(stock.reasonable_pe_min || 15)} - ${escapeHtml(stock.reasonable_pe_max || 20)}</td>
                     <td class="text-center">${statusBadge}</td>
                     <td class="text-end">
-                        <button class="btn btn-sm btn-outline-primary me-2" onclick="editMonitorStock(${JSON.stringify(stock).replace(/"/g, '&quot;')})">编辑</button>
-                        <button class="btn btn-sm btn-outline-${stock.enabled ? 'warning' : 'success'} me-2" onclick="toggleMonitorStock('${stock.code}', ${!stock.enabled})">${stock.enabled ? '禁用' : '启用'}</button>
-                        <button class="btn btn-sm btn-outline-danger" onclick="deleteMonitorStock('${stock.code}')">删除</button>
+                        <button class="btn btn-sm btn-outline-primary me-2" data-action="edit">编辑</button>
+                        <button class="btn btn-sm btn-outline-${stock.enabled ? 'warning' : 'success'} me-2" data-action="toggle">${stock.enabled ? '禁用' : '启用'}</button>
+                        <button class="btn btn-sm btn-outline-danger" data-action="delete">删除</button>
                     </td>`;
+                tr.querySelector('[data-action="edit"]').addEventListener('click', () => editMonitorStock(stock));
+                tr.querySelector('[data-action="toggle"]').addEventListener('click', () => toggleMonitorStock(stock.code, !stock.enabled));
+                tr.querySelector('[data-action="delete"]').addEventListener('click', () => deleteMonitorStock(stock.code));
                 tbody.appendChild(tr);
             });
         }
@@ -219,6 +225,7 @@ async function saveMonitorStock(event) {
 }
 function editMonitorStock(stock) {
     editingMonitorStock = stock;
+    document.getElementById('monitor-form-title').textContent = '编辑监控股票';
     document.getElementById('monitor-code').value = stock.code;
     document.getElementById('monitor-name').value = stock.name;
     document.getElementById('monitor-timeframe').value = stock.timeframe;
@@ -243,6 +250,7 @@ async function toggleMonitorStock(code, enabled) {
 }
 function resetMonitorForm() {
     document.getElementById('monitor-form').reset();
+    document.getElementById('monitor-form-title').textContent = '监控股票管理';
     document.getElementById('monitor-code').disabled = false;
     editingMonitorStock = null;
 }
@@ -254,6 +262,5 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('monitor-form').addEventListener('submit', saveMonitorStock);
 });
 </script>
-<script src="/static/ui.js"></script>
 </body>
 </html>

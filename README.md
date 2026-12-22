@@ -57,9 +57,9 @@ psql -h localhost -p 5432 -U postgres -d tidewatch -v ON_ERROR_STOP=1 -f sql/ini
 uv run python app.py
 ```
 
-已激活项目虚拟环境时也可以执行 `python app.py`。打开 [首页](http://localhost:5000/) 或 [API 文档](http://localhost:5000/docs)。首次使用建议先进入「数据管理」核对示例持仓，再到「监控」更新 K 线。
+已激活项目虚拟环境时也可以执行 `python app.py`。打开 [首页](http://127.0.0.1:5000/) 或 [API 文档](http://127.0.0.1:5000/docs)。首次使用建议先进入「数据管理」核对示例持仓，再到「监控」更新 K 线。
 
-> 默认监听 `0.0.0.0:5000`，同一网络的其他设备可能访问管理接口。请只在可信网络运行。若只允许本机访问，可改用 `uv run uvicorn app:app --host 127.0.0.1 --port 5000`。
+> 默认仅监听 `127.0.0.1:5000`，并在未配置认证时拒绝非本机访问。需要从其他设备访问时，请在 `.env` 中设置 `TIDEWATCH_HOST`（如 `0.0.0.0`），并同时配置 `TIDEWATCH_AUTH_USERNAME` 和 `TIDEWATCH_AUTH_PASSWORD` 启用 HTTP Basic Auth。写操作会校验同源请求，避免跨站请求伪造。
 
 ## 页面与功能
 
@@ -112,14 +112,19 @@ uv run python app.py
 
 | 变量 | 作用 |
 | --- | --- |
+| `TIDEWATCH_HOST` | `python app.py` 的监听地址，默认 `127.0.0.1`；未启用认证时不允许监听非本机地址 |
 | `TIDEWATCH_PORT` | `python app.py` 的监听端口，默认 `5000` |
 | `TIDEWATCH_RELOAD` | 默认 `true`。保存 Python 源码后自动重载，部署时建议关闭 |
+| `TIDEWATCH_AUTH_USERNAME`、`TIDEWATCH_AUTH_PASSWORD` | 两项均非空时启用 HTTP Basic Auth；未启用时仅允许本机访问 |
+| `CORS_ORIGINS` | 跨域来源白名单，逗号分隔，默认留空（仅同源） |
 | `AUTO_UPDATE_KLINE` | 启动时及每天 15:05 更新 K 线 |
 | `UPDATE_ALL_STOCKS` | 设为 `true` 时更新全市场 K 线，首次运行建议保留 `false` |
 | `KLINE_UPDATE_CONCURRENT` | K 线请求并发数，超时或限流时可调低 |
 | `AUTO_UPDATE_STOCK_LIST` | 每天 12:00 更新股票列表 |
 | `HITHINK_FINANCE_API_KEY` | 可选报价服务密钥，未配置时跳过该服务 |
+| `PRICE_ACTION_SKILL_ROOT` | 价格行为分析规则目录，留空使用仓库内 `skills/price-action` |
 | `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_API_STYLE` | 生成分析报告时使用的模型接口配置 |
+| `OPENAI_MAX_TOKENS`、`OPENAI_TIMEOUT_SECONDS`、`OPENAI_MAX_ATTEMPTS` | 分析模型单次输出上限（默认 `4096`）、请求超时秒数（默认 `60`）和尝试次数（默认 `2`） |
 | `ANALYSIS_ALLOW_NETWORK_FALLBACK` | 本地 K 线不足时是否允许分析模块联网获取行情 |
 
 修改 HTML、CSS 或 JavaScript 后刷新浏览器即可。Python 自动重载会中断正在执行的任务，并重新执行启动任务。开发期间可将 `AUTO_UPDATE_KLINE` 设为 `false`，避免频繁触发更新。
@@ -128,7 +133,8 @@ uv run python app.py
 
 - **提示 WinError 10048**：端口已被占用。先访问 [localhost:5000](http://localhost:5000/) 检查是否已有实例运行。可在原终端按 Ctrl+C 停止旧实例，或修改 `TIDEWATCH_PORT`。
 - **页面能打开但没有持仓**：检查启动日志中的数据库连接状态、`PG_*` 配置及初始化脚本执行结果。数据库不可用时服务仍可能以降级模式启动。
-- **分析报告缺少行情**：先更新对应股票的 K 线，再检查联网回退和模型配置。若需同步本地分析规则，请核对[分析服务](services/price_action_service.py)中的 `SKILL_ROOT` 路径。
+- **分析报告缺少行情**：先更新对应股票的 K 线，再检查联网回退和模型配置。若需使用自定义分析规则，请配置 `PRICE_ACTION_SKILL_ROOT`；留空时读取仓库内的 `skills/price-action`。
+- **复盘上传的图片保存在哪里**：图片写入 `static/uploads/recaps/`，该运行目录已加入 `.gitignore`，备份或迁移时请单独保留。
 
 ## 开发与测试
 

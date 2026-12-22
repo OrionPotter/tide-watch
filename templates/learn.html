@@ -34,6 +34,7 @@
     </section>
 </div>
 
+<script src="/static/ui.js"></script>
 <script>
 function getChapterKey(article) {
     const sourceName = article.source_name || '';
@@ -105,16 +106,16 @@ async function loadLearnIndex() {
             <section class="learn-group">
                 <div class="learn-group-head">
                     <div>
-                        <h4>${group.label}</h4>
+                        <h4>${escapeHtml(group.label)}</h4>
                         <div class="learn-group-meta">${group.articles.length} 篇</div>
                     </div>
                 </div>
                 <div class="learn-grid">
                     ${group.articles.map(article => `
-                        <a class="learn-card ${getThemeClass(index)}" href="/learn/${article.slug}">
-                            <div class="learn-card-order mono">#${article.order}</div>
-                            <h5>${article.title}</h5>
-                            <div class="learn-card-meta">${article.source_name}</div>
+                        <a class="learn-card ${getThemeClass(index)}" href="/learn/${encodeURIComponent(article.slug || '')}">
+                            <div class="learn-card-order mono">#${escapeHtml(article.order)}</div>
+                            <h5>${escapeHtml(article.title)}</h5>
+                            <div class="learn-card-meta">${escapeHtml(article.source_name)}</div>
                         </a>
                     `).join('')}
                 </div>

@@ -31,6 +31,7 @@
 </div>
 
 <script src="https://cdn.bootcdn.net/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="/static/ui.js"></script>
 <script>
 const slug = {{ slug | tojson }};
 
@@ -51,12 +52,13 @@ async function loadArticle() {
 
         document.title = `${article.title} · Tidewatch`;
         titleEl.textContent = article.title;
+        const sourceUrl = safeUrl(article.source_url, ['http:', 'https:']);
         metaEl.innerHTML = `
-            <span class="badge-soft badge-primary-soft">第 ${article.order} 篇</span>
-            <span class="learn-source">${article.source_name}</span>
-            <a class="learn-source-link" href="${article.source_url}" target="_blank" rel="noreferrer">原文来源</a>
+            <span class="badge-soft badge-primary-soft">第 ${escapeHtml(article.order)} 篇</span>
+            <span class="learn-source">${escapeHtml(article.source_name)}</span>
+            ${sourceUrl ? `<a class="learn-source-link" href="${escapeHtml(sourceUrl)}" target="_blank" rel="noreferrer">原文来源</a>` : ''}
         `;
-        contentEl.innerHTML = marked.parse(content);
+        contentEl.innerHTML = renderSafeMarkdown(content);
     } catch (error) {
         console.error(error);
         titleEl.textContent = '文章加载失败';

@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from api.route_helpers import bool_status_response, list_response
 from repositories.monitor_repository import MonitorStockRepository
@@ -26,13 +26,19 @@ async def list_stocks():
 
 @admin_router.post('/stocks')
 async def create_stock(data: AdminStockCreate):
-    success, msg = await StockRepository.add(data.code, data.name, data.cost_price, data.shares)
+    try:
+        success, msg = await StockRepository.add(data.code, data.name, data.cost_price, data.shares)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return bool_status_response(success, msg, msg)
 
 
 @admin_router.put('/stocks/{code}')
 async def update_stock(code: str, data: AdminStockUpdate):
-    success = await StockRepository.update(code, data.name, data.cost_price, data.shares)
+    try:
+        success = await StockRepository.update(code, data.name, data.cost_price, data.shares)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return bool_status_response(success, '更新成功', '更新失败')
 
 
@@ -51,25 +57,31 @@ async def list_monitor_stocks():
 
 @admin_router.post('/monitor-stocks')
 async def create_monitor_stock(data: AdminMonitorStockCreate):
-    success, msg = await MonitorStockRepository.add(
-        data.code,
-        data.name,
-        data.timeframe,
-        data.reasonable_pe_min,
-        data.reasonable_pe_max,
-    )
+    try:
+        success, msg = await MonitorStockRepository.add(
+            data.code,
+            data.name,
+            data.timeframe,
+            data.reasonable_pe_min,
+            data.reasonable_pe_max,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return bool_status_response(success, msg, msg)
 
 
 @admin_router.put('/monitor-stocks/{code}')
 async def update_monitor_stock(code: str, data: AdminMonitorStockUpdate):
-    success = await MonitorStockRepository.update(
-        code,
-        data.name,
-        data.timeframe,
-        data.reasonable_pe_min,
-        data.reasonable_pe_max,
-    )
+    try:
+        success = await MonitorStockRepository.update(
+            code,
+            data.name,
+            data.timeframe,
+            data.reasonable_pe_min,
+            data.reasonable_pe_max,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return bool_status_response(success, '更新成功', '更新失败')
 
 

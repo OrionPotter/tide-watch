@@ -1,9 +1,24 @@
 from utils.db import get_db_conn
 from utils.logger import get_logger
+from utils.stock_code import normalize_stock_code, stock_code_variants, try_normalize_stock_code
 from datetime import datetime, timedelta
 import pandas as pd
 
 logger = get_logger('kline_repository')
+
+
+def _format_date(value) -> str:
+    if hasattr(value, 'strftime'):
+        return value.strftime('%Y-%m-%d')
+    return str(value)[:10]
+
+
+def _build_rows(records) -> pd.DataFrame | None:
+    if not records:
+        return None
+    df = pd.DataFrame(records)
+    df.columns = ['日期', '开盘', '收盘', '最高', '最低', 'volume', 'amount']
+    return df.iloc[::-1]
 
 
 class KlineRepository:
@@ -12,15 +27,15 @@ class KlineRepository:
     @staticmethod
     async def save_batch(code, kline_data):
         """批量保存K线数据"""
-        logger.info(f"SQL: 批量插入/更新 {code} 的 K线数据，数据量: {len(kline_data)}")
+        canonical = try_normalize_stock_code(code)
+        logger.info(f"SQL: 批量插入/更新 {canonical} 的 K线数据，数据量: {len(kline_data)}")
         async with get_db_conn() as conn:
             try:
                 insert_data = [
-                    (code, row['日期'].strftime('%Y-%m-%d'), row['开盘'], row['收盘'],
-                     row['最高'], row['最低'], int(row.get('volume', 0)), row.get('amount', 0))
+                    (canonical, _format_date(row['日期']), row['开盘'], row['收盘'],
+                     row['最高'], row['最低'], int(row.get('volume', 0) or 0), row.get('amount', 0) or 0)
                     for _, row in kline_data.iterrows()
                 ]
-                
                 await conn.executemany(
                     '''INSERT INTO stock_kline_data
                        (code, date, open, close, high, low, volume, amount, updated_at)
@@ -31,49 +46,44 @@ class KlineRepository:
                            updated_at = CURRENT_TIMESTAMP''',
                     insert_data
                 )
-                logger.info(f"SQL: 批量插入/更新成功")
+                logger.info("SQL: 批量插入/更新成功")
                 return True, len(insert_data)
             except Exception as e:
-                logger.error(f"SQL: 批量插入/更新失败: {str(e)}")
-                return False, str(e)
+                logger.error(f"SQL: 批量插入/更新失败: {e}")
+                return False, "保存K线失败"
 
     @staticmethod
     async def save_all_batch(kline_data_dict):
-        """批量保存多只股票的K线数据
-        
-        Args:
-            kline_data_dict: {code: DataFrame} 的字典
-            
-        Returns:
-            tuple: (success_count, total_count, total_records)
-        """
+        """批量保存多只股票的K线数据"""
         if not kline_data_dict:
             return 0, 0, 0
-        
+
         logger.info(f"SQL: 批量保存 {len(kline_data_dict)} 只股票的K线数据")
-        
+
         async with get_db_conn() as conn:
             try:
                 all_insert_data = []
                 total_records = 0
-                saved_count = 0
-                
+                saved_keys = set()
+
                 for code, df in kline_data_dict.items():
                     if df is None or df.empty:
                         continue
-                    
+                    canonical = try_normalize_stock_code(code)
                     insert_data = [
-                        (code, row['日期'].strftime('%Y-%m-%d'), row['开盘'], row['收盘'],
-                         row['最高'], row['最低'], int(row.get('volume', 0)), row.get('amount', 0))
+                        (canonical, _format_date(row['日期']), row['开盘'], row['收盘'],
+                         row['最高'], row['最低'], int(row.get('volume', 0) or 0), row.get('amount', 0) or 0)
                         for _, row in df.iterrows()
                     ]
+                    if not insert_data:
+                        continue
                     all_insert_data.extend(insert_data)
                     total_records += len(insert_data)
-                    saved_count += 1
-                
+                    saved_keys.add(canonical)
+
                 if not all_insert_data:
                     return 0, len(kline_data_dict), 0
-                
+
                 await conn.executemany(
                     '''INSERT INTO stock_kline_data
                        (code, date, open, close, high, low, volume, amount, updated_at)
@@ -84,100 +94,116 @@ class KlineRepository:
                            updated_at = CURRENT_TIMESTAMP''',
                     all_insert_data
                 )
-                logger.info(f"SQL: 批量保存成功，{saved_count} 只股票，{total_records} 条记录")
-                return saved_count, len(kline_data_dict), total_records
+                logger.info(f"SQL: 批量保存成功，{len(saved_keys)} 只股票，{total_records} 条记录")
+                return len(saved_keys), len(kline_data_dict), total_records
             except Exception as e:
-                logger.error(f"SQL: 批量保存失败: {str(e)}")
+                logger.error(f"SQL: 批量保存失败: {e}")
                 return 0, len(kline_data_dict), 0
 
     @staticmethod
     async def get_batch_by_codes(codes, limit=250):
-        """批量获取多只股票的K线数据
-
-        Args:
-            codes: 股票代码列表
-            limit: 每只股票返回的最大记录数
-
-        Returns:
-            dict: {code: DataFrame} 的字典
-        """
+        """批量获取多只股票的K线数据"""
         if not codes:
             return {}
 
         logger.info(f"SQL: 批量查询 {len(codes)} 只股票的K线数据，每只最多 {limit} 条")
 
+        variants_map = {code: stock_code_variants(code) for code in codes}
+        canonical_map = {code: variants_map[code][0] for code in codes}
+        all_variants = list(dict.fromkeys(
+            variant for variants in variants_map.values() for variant in variants
+        ))
+        owners: dict[str, list[str]] = {}
+        for code, variants in variants_map.items():
+            for variant in variants:
+                owners.setdefault(variant, []).append(code)
+
         async with get_db_conn() as conn:
-            # 使用 IN 子句批量查询
             rows = await conn.fetch(
                 '''SELECT code, date, open, close, high, low, volume, amount
                    FROM stock_kline_data
                    WHERE code = ANY($1)
-                   ORDER BY code, date DESC''',
-                codes
+                   ORDER BY date DESC''',
+                all_variants
             )
 
             logger.info(f"SQL: 批量查询返回 {len(rows)} 条记录")
 
-            # 按 code 分组数据
-            code_data = {}
+            per_code: dict[str, dict[str, tuple[str, dict]]] = {code: {} for code in codes}
             for row in rows:
-                code = row['code']
-                if code not in code_data:
-                    code_data[code] = []
-                code_data[code].append({
-                    'date': row['date'],
+                actual_code = row['code']
+                date = row['date']
+                record = {
+                    'date': date,
                     'open': row['open'],
                     'close': row['close'],
                     'high': row['high'],
                     'low': row['low'],
                     'volume': row['volume'],
-                    'amount': row['amount']
-                })
+                    'amount': row['amount'],
+                }
+                for original_code in owners.get(actual_code, []):
+                    existing = per_code[original_code].get(date)
+                    canonical = canonical_map[original_code]
+                    if existing is None or (actual_code == canonical and existing[0] != canonical):
+                        per_code[original_code][date] = (actual_code, record)
 
-            # 转换为 DataFrame 并限制数量
-            result = {}
-            for code in codes:
-                if code in code_data and code_data[code]:
-                    data = code_data[code][:limit]  # 限制数量
-                    df = pd.DataFrame(data)
-                    df.columns = ['日期', '开盘', '收盘', '最高', '最低', 'volume', 'amount']
-                    result[code] = df.iloc[::-1]  # 反转回正序
-                else:
-                    result[code] = None
-
-            return result
+        result = {}
+        for code in codes:
+            dated = per_code[code]
+            if dated:
+                ordered_dates = sorted(dated.keys(), reverse=True)[:limit]
+                records = [dated[date][1] for date in ordered_dates]
+                result[code] = _build_rows(records)
+            else:
+                result[code] = None
+        return result
 
     @staticmethod
     async def get_by_code(code, limit=250):
         """获取K线数据（返回DataFrame）"""
-        logger.debug(f"SQL: SELECT date, open, close, high, low, volume, amount FROM stock_kline_data WHERE code = '{code}' ORDER BY date DESC LIMIT {limit}")
+        variants = stock_code_variants(code)
+        canonical = variants[0] if variants else code
+        logger.debug("SQL: 查询 %s 最近 %s 条K线", canonical, limit)
         async with get_db_conn() as conn:
             rows = await conn.fetch(
                 '''SELECT date, open, close, high, low, volume, amount
-                   FROM stock_kline_data
-                   WHERE code = $1
-                   ORDER BY date DESC LIMIT $2''',
-                code, limit
+                   FROM (
+                       SELECT DISTINCT ON (date) code, date, open, close, high, low, volume, amount
+                       FROM stock_kline_data
+                       WHERE code = ANY($1)
+                       ORDER BY date DESC, CASE WHEN code = $2 THEN 0 ELSE 1 END
+                   ) deduped
+                   ORDER BY date DESC
+                   LIMIT $3''',
+                variants,
+                canonical,
+                limit,
             )
             logger.debug(f"SQL: 查询返回 {len(rows)} 条记录")
-
             if rows:
-                data = [dict(row) for row in rows]
-                df = pd.DataFrame(data)
-                df.columns = ['日期', '开盘', '收盘', '最高', '最低', 'volume', 'amount']
-                return df.iloc[::-1]  # 反转回正序
+                return _build_rows([dict(row) for row in rows])
             return None
 
     @staticmethod
     async def get_kline_objects(code, limit=250):
         """获取K线数据（返回KlineData对象列表）"""
+        variants = stock_code_variants(code)
+        canonical = variants[0] if variants else code
         async with get_db_conn() as conn:
             rows = await conn.fetch(
                 '''SELECT id, code, date, open, close, high, low, volume, amount, created_at, updated_at
                    FROM stock_kline_data
-                   WHERE code = $1
-                   ORDER BY date DESC LIMIT $2''',
-                code, limit
+                   WHERE code = (
+                       SELECT code FROM stock_kline_data
+                       WHERE code = ANY($1)
+                       ORDER BY CASE WHEN code = $2 THEN 0 ELSE 1 END
+                       LIMIT 1
+                   )
+                   ORDER BY date DESC LIMIT $3''',
+                variants,
+                canonical,
+                limit,
             )
 
             if rows:
@@ -196,57 +222,52 @@ class KlineRepository:
                         created_at=row['created_at'],
                         updated_at=row['updated_at']
                     )
-                    for row in rows[::-1]  # 反转回正序
+                    for row in rows[::-1]
                 ]
             return None
 
     @staticmethod
     async def get_latest_date(code):
         """获取最新K线日期"""
-        logger.debug(f"SQL: SELECT MAX(date) FROM stock_kline_data WHERE code = '{code}'")
+        variants = stock_code_variants(code)
+        logger.debug("SQL: 查询 %s 最新K线日期", variants[0] if variants else code)
         async with get_db_conn() as conn:
             result = await conn.fetchval(
-                'SELECT MAX(date) FROM stock_kline_data WHERE code = $1',
-                code
+                'SELECT MAX(date) FROM stock_kline_data WHERE code = ANY($1)',
+                variants,
             )
             logger.debug(f"SQL: 查询返回最新日期: {result}")
             return result
 
     @staticmethod
     async def get_latest_dates_batch(codes):
-        """批量获取多只股票的最新K线日期
-        
-        Args:
-            codes: 股票代码列表
-            
-        Returns:
-            dict: {code: latest_date} 的字典
-        """
+        """批量获取多只股票的最新K线日期"""
         if not codes:
             return {}
-        
+
         logger.debug(f"SQL: 批量查询 {len(codes)} 只股票的最新日期")
-        
+        variants_map = {code: stock_code_variants(code) for code in codes}
+        all_variants = list(dict.fromkeys(
+            variant for variants in variants_map.values() for variant in variants
+        ))
+
         async with get_db_conn() as conn:
-            # 使用 ANY 子句批量查询
             results = await conn.fetch(
-                '''SELECT code, MAX(date) as max_date 
-                   FROM stock_kline_data 
-                   WHERE code = ANY($1) 
+                '''SELECT code, MAX(date) as max_date
+                   FROM stock_kline_data
+                   WHERE code = ANY($1)
                    GROUP BY code''',
-                codes
+                all_variants,
             )
-            
-            # 构建结果字典
-            latest_dates = {row['code']: row['max_date'] for row in results}
-            
-            # 为没有数据的股票返回 None
-            for code in codes:
-                if code not in latest_dates:
-                    latest_dates[code] = None
-            
-            logger.debug(f"SQL: 批量查询完成，返回 {len([v for v in latest_dates.values() if v is not None])} 条有效记录")
-            return latest_dates
+
+        actual_dates = {row['code']: row['max_date'] for row in results if row['max_date'] is not None}
+        latest_dates = {}
+        for code in codes:
+            dates = [actual_dates[variant] for variant in variants_map[code] if variant in actual_dates]
+            latest_dates[code] = max(dates) if dates else None
+
+        logger.debug(f"SQL: 批量查询完成，返回 {len([v for v in latest_dates.values() if v is not None])} 条有效记录")
+        return latest_dates
 
     @staticmethod
     async def get_need_update(days=1):
@@ -258,32 +279,25 @@ class KlineRepository:
         if not codes:
             return []
 
-        # 计算最近一个交易日
         now = datetime.now()
-        weekday = now.weekday()  # 0=周一, 6=周日
-        
-        # 找到最近的交易日（如果是周末，往前推到周五）
-        if weekday == 5:  # 周六
-            latest_trade_date = (now - timedelta(days=1)).strftime('%Y-%m-%d')  # 周五
-        elif weekday == 6:  # 周日
-            latest_trade_date = (now - timedelta(days=2)).strftime('%Y-%m-%d')  # 周五
+        weekday = now.weekday()
+        if weekday == 5:
+            latest_trade_date = (now - timedelta(days=1)).strftime('%Y-%m-%d')
+        elif weekday == 6:
+            latest_trade_date = (now - timedelta(days=2)).strftime('%Y-%m-%d')
         else:
-            latest_trade_date = now.strftime('%Y-%m-%d')  # 周一到周五
-        
-        # 使用批量查询一次性获取所有股票的最新日期
+            latest_trade_date = now.strftime('%Y-%m-%d')
+
         latest_dates_dict = await KlineRepository.get_latest_dates_batch(codes)
-        
-        # 过滤出需要更新的股票
+
         need_update = []
         need_update_details = []
-        
         for code in codes:
             latest = latest_dates_dict.get(code)
-            # 只有当最新日期不是最近交易日时才需要更新
             if latest != latest_trade_date:
                 need_update.append(code)
                 need_update_details.append(f"{code}(最新:{latest}, 最近交易日:{latest_trade_date})")
-        
+
         logger.info(f"SQL: 筛选出 {len(need_update)} 只股票需要更新，详情: {need_update_details[:5]}...")
         return need_update
 
@@ -332,56 +346,40 @@ class KlineRepository:
 
     @staticmethod
     async def export_kline_data(code, start_date=None, end_date=None):
-        """获取K线数据用于导出
+        """获取K线数据用于导出"""
+        variants = stock_code_variants(code)
+        canonical = variants[0] if variants else code
+        conditions = ['code = ANY($1)']
+        params = [variants]
+        if start_date:
+            params.append(start_date)
+            conditions.append(f'date >= ${len(params)}')
+        if end_date:
+            params.append(end_date)
+            conditions.append(f'date <= ${len(params)}')
+        params.append(canonical)
+        priority_index = len(params)
+        where_clause = ' AND '.join(conditions)
 
-        Args:
-            code: 股票代码
-            start_date: 开始日期 (格式: YYYY-MM-DD)，None表示不限制
-            end_date: 结束日期 (格式: YYYY-MM-DD)，None表示不限制
-
-        Returns:
-            DataFrame: 包含K线数据的DataFrame，列名包括：日期、开盘、收盘、最高、最低、成交量、成交额
-        """
         async with get_db_conn() as conn:
-            # 构建查询条件
-            if start_date and end_date:
-                rows = await conn.fetch(
-                    '''SELECT date, open, close, high, low, volume, amount
-                       FROM stock_kline_data
-                       WHERE code = $1 AND date >= $2 AND date <= $3
-                       ORDER BY date ASC''',
-                    code, start_date, end_date
-                )
-            elif start_date:
-                rows = await conn.fetch(
-                    '''SELECT date, open, close, high, low, volume, amount
-                       FROM stock_kline_data
-                       WHERE code = $1 AND date >= $2
-                       ORDER BY date ASC''',
-                    code, start_date
-                )
-            elif end_date:
-                rows = await conn.fetch(
-                    '''SELECT date, open, close, high, low, volume, amount
-                       FROM stock_kline_data
-                       WHERE code = $1 AND date <= $2
-                       ORDER BY date ASC''',
-                    code, end_date
-                )
-            else:
-                rows = await conn.fetch(
-                    '''SELECT date, open, close, high, low, volume, amount
-                       FROM stock_kline_data
-                       WHERE code = $1
-                       ORDER BY date ASC''',
-                    code
-                )
+            rows = await conn.fetch(
+                f'''SELECT date, open, close, high, low, volume, amount
+                    FROM stock_kline_data
+                    WHERE {where_clause}
+                    ORDER BY date ASC, CASE WHEN code = ${priority_index} THEN 0 ELSE 1 END''',
+                *params,
+            )
 
-            if rows:
-                # 将数据库记录转换为字典列表
-                data = [dict(row) for row in rows]
-                # 创建 DataFrame 并设置中文列名
-                df = pd.DataFrame(data)
-                df.columns = ['日期', '开盘', '收盘', '最高', '最低', '成交量', '成交额']
-                return df
-            return None
+            if not rows:
+                return None
+            seen_dates = {}
+            ordered_dates = []
+            for row in rows:
+                date = row['date']
+                if date not in seen_dates:
+                    seen_dates[date] = dict(row)
+                    ordered_dates.append(date)
+            data = [seen_dates[date] for date in ordered_dates]
+            df = pd.DataFrame(data)
+            df.columns = ['日期', '开盘', '收盘', '最高', '最低', '成交量', '成交额']
+            return df

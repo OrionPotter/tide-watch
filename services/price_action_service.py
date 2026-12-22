@@ -14,6 +14,8 @@ from repositories.analysis_repository import AnalysisRepository
 from repositories.kline_repository import KlineRepository
 from repositories.stock_list_repository import StockListRepository
 from utils.logger import get_logger
+from utils.paths import PROJECT_ROOT
+from utils.stock_code import normalize_stock_code, stock_code_variants, strip_stock_prefix, try_normalize_stock_code
 
 logger = get_logger('price_action_service')
 
@@ -21,7 +23,17 @@ logger = get_logger('price_action_service')
 class PriceActionService:
     EMA_WARMUP = 40
     VALID_PERIODS = {'daily': '101', 'weekly': '102', 'monthly': '103'}
-    SKILL_ROOT = Path(r'C:\Users\86158\.openclaw\workspace\skills\price-action')
+    _synced_skill_roots: set[str] = set()
+
+    @staticmethod
+    def _resolve_skill_root() -> Path:
+        configured = os.getenv('PRICE_ACTION_SKILL_ROOT', '').strip()
+        if not configured:
+            return PROJECT_ROOT / 'skills' / 'price-action'
+        root = Path(configured).expanduser()
+        if not root.is_absolute():
+            root = PROJECT_ROOT / root
+        return root
 
     @staticmethod
     def _build_session() -> requests.Session:
@@ -39,10 +51,7 @@ class PriceActionService:
 
     @staticmethod
     def _strip_prefix(code: str) -> str:
-        for prefix in ('sh', 'sz', 'bj'):
-            if code.lower().startswith(prefix):
-                return code[len(prefix):]
-        return code
+        return strip_stock_prefix(code)
 
     @staticmethod
     def _get_market_code(code: str) -> int:
@@ -50,20 +59,10 @@ class PriceActionService:
 
     @staticmethod
     def _normalize_code_candidates(code: str) -> list[str]:
-        raw = PriceActionService._strip_prefix(code)
-        candidates = [code, raw]
-        if not raw.startswith(('sh', 'sz', 'bj')):
-            if raw.startswith(('6', '5')):
-                candidates.append(f'sh{raw}')
-            elif raw.startswith(('0', '3')):
-                candidates.append(f'sz{raw}')
-            elif raw.startswith(('4', '8', '9')):
-                candidates.append(f'bj{raw}')
-        deduped = []
-        for item in candidates:
-            if item and item not in deduped:
-                deduped.append(item)
-        return deduped
+        normalized = try_normalize_stock_code(code)
+        if not normalized:
+            return []
+        return stock_code_variants(normalized)
 
     @staticmethod
     def _compute_ema(series: pd.Series, span: int = 20) -> pd.Series:
@@ -179,13 +178,17 @@ class PriceActionService:
         }
 
     @staticmethod
-    async def sync_skill_assets_to_db() -> None:
-        root = PriceActionService.SKILL_ROOT
+    async def sync_skill_assets_to_db(force: bool = False) -> None:
+        root = PriceActionService._resolve_skill_root()
+        cache_key = str(root.resolve())
+        if not force and cache_key in PriceActionService._synced_skill_roots:
+            return
         if not root.exists():
             logger.warning(f'Price action skill root not found: {root}')
+            PriceActionService._synced_skill_roots.add(cache_key)
             return
 
-        files = [path for path in root.rglob('*') if path.is_file() and '.git' not in path.parts]
+        files = sorted(path for path in root.rglob('*') if path.is_file() and '.git' not in path.parts)
         for path in files:
             category = 'skill'
             if 'references' in path.parts:
@@ -200,6 +203,7 @@ class PriceActionService:
                 source_path=str(path),
                 content=content,
             )
+        PriceActionService._synced_skill_roots.add(cache_key)
 
     @staticmethod
     async def _load_prompt_layers() -> tuple[str, str]:
@@ -240,8 +244,11 @@ class PriceActionService:
 
     @staticmethod
     async def _fetch_kline_from_db(code: str, count: int, period: str) -> dict | None:
+        bars_per_period = {'daily': 1, 'weekly': 6, 'monthly': 24}.get(period, 6)
+        required_bars = count + PriceActionService.EMA_WARMUP
+        daily_limit = required_bars * bars_per_period + max(20, bars_per_period * 2)
         for candidate in PriceActionService._normalize_code_candidates(code):
-            df = await KlineRepository.get_by_code(candidate, limit=max(count * 6, 300))
+            df = await KlineRepository.get_by_code(candidate, limit=daily_limit)
             if df is None or df.empty:
                 continue
 
@@ -429,6 +436,17 @@ class PriceActionService:
         return deduped
 
     @staticmethod
+    def _env_positive_number(name: str, default: float) -> float:
+        raw = os.getenv(name, '').strip()
+        if not raw:
+            return default
+        try:
+            value = float(raw)
+        except ValueError:
+            return default
+        return value if value > 0 else default
+
+    @staticmethod
     async def _call_llm_once(
         base_url: str,
         api_style: str,
@@ -438,11 +456,15 @@ class PriceActionService:
         analysis_rubric: str,
         user_data: str,
     ) -> tuple[str, str]:
+        max_tokens = int(PriceActionService._env_positive_number('OPENAI_MAX_TOKENS', 4096))
+        timeout_seconds = PriceActionService._env_positive_number('OPENAI_TIMEOUT_SECONDS', 60)
+        merged_system_prompt = f'{system_prompt}\n\n{analysis_rubric}'
         if api_style == 'responses':
             url = f'{base_url}/responses'
             payload = {
                 'model': model_name,
                 'temperature': 0.2,
+                'max_output_tokens': max_tokens,
                 'input': [
                     {'role': 'system', 'content': [{'type': 'text', 'text': system_prompt}]},
                     {'role': 'developer', 'content': [{'type': 'text', 'text': analysis_rubric}]},
@@ -454,9 +476,9 @@ class PriceActionService:
             payload = {
                 'model': model_name,
                 'temperature': 0.2,
+                'max_tokens': max_tokens,
                 'messages': [
-                    {'role': 'system', 'content': system_prompt},
-                    {'role': 'developer', 'content': analysis_rubric},
+                    {'role': 'system', 'content': merged_system_prompt},
                     {'role': 'user', 'content': user_data},
                 ],
             }
@@ -467,7 +489,7 @@ class PriceActionService:
         }
 
         async with aiohttp.ClientSession() as session:
-            async with session.post(url, headers=headers, json=payload, timeout=aiohttp.ClientTimeout(total=120)) as response:
+            async with session.post(url, headers=headers, json=payload, timeout=aiohttp.ClientTimeout(total=timeout_seconds)) as response:
                 text = await response.text()
                 if response.status >= 400:
                     raise RuntimeError(f'{api_style} {url} -> HTTP {response.status} - {text[:500]}')
@@ -499,9 +521,12 @@ class PriceActionService:
             raise ValueError('OPENAI_API_STYLE 仅支持 chat_completions 或 responses')
 
         styles = [api_style, 'responses' if api_style == 'chat_completions' else 'chat_completions']
+        max_attempts = int(PriceActionService._env_positive_number('OPENAI_MAX_ATTEMPTS', 2))
         tried = []
         for candidate_base_url in PriceActionService._build_base_url_candidates(base_url):
             for candidate_style in styles:
+                if len(tried) >= max_attempts:
+                    break
                 key = (candidate_base_url, candidate_style)
                 if key in tried:
                     continue
@@ -519,6 +544,8 @@ class PriceActionService:
                     )
                 except Exception as exc:
                     logger.warning(f'LLM call failed via {candidate_style} at {candidate_base_url}: {exc}')
+            if len(tried) >= max_attempts:
+                break
 
         raise RuntimeError('模型调用失败：已尝试 chat_completions / responses 以及 base_url 和 base_url/v1 组合，仍未成功')
 
@@ -526,6 +553,7 @@ class PriceActionService:
     async def generate_analysis(code: str, count: int = 60, period: str = 'daily') -> dict:
         if period not in PriceActionService.VALID_PERIODS:
             raise ValueError('period 仅支持 daily / weekly / monthly')
+        normalize_stock_code(code)
 
         kline_data = await PriceActionService.fetch_kline_data(code, count, period)
         if not kline_data:

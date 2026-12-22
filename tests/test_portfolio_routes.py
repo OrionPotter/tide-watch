@@ -91,8 +91,7 @@ class TestPortfolioRoutes:
             response = client.put('/api/portfolio/sh600000', json={'cost_price': 12.0})
 
         assert response.status_code == 200
-        args = mock_update.call_args[0]
-        assert args[1] is None and args[2] == 12.0 and args[3] is None
+        assert mock_update.call_args.kwargs == {'cost_price': 12.0}
 
     def test_update_stock_failure(self, client):
         stock_data = {'name': 'PF Bank', 'cost_price': 11.0, 'shares': 1500}

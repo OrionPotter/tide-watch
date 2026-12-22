@@ -99,6 +99,7 @@
         </section>
     </div>
 
+    <script src="/static/ui.js"></script>
     <script>
         function safeNumber(num) {
             const value = Number(num);
@@ -144,7 +145,7 @@
         }
 
         function badge(text, tone) {
-            return `<span class="badge-soft ${tone}">${text}</span>`;
+            return `<span class="badge-soft ${tone}">${escapeHtml(text)}</span>`;
         }
 
         function actionBadge(label) {
@@ -168,15 +169,15 @@
         }
 
         function reasons(tags) {
-            return (tags || []).join('、') || '-';
+            return escapeHtml((tags || []).join('、') || '-');
         }
 
         function emptyState(message, copy) {
             return `
                 <div class="empty-state-card">
                     <div class="empty-state-mark">-</div>
-                    <div class="empty-state-title">${message}</div>
-                    <div class="empty-state-copy">${copy}</div>
+                    <div class="empty-state-title">${escapeHtml(message)}</div>
+                    <div class="empty-state-copy">${escapeHtml(copy)}</div>
                 </div>
             `;
         }
@@ -265,10 +266,10 @@
                 <article class="focus-card">
                     <div class="focus-card-head">
                         <div>
-                            <h4>${stock.name}</h4>
-                            <div class="text-muted small">${stock.code}</div>
+                            <h4>${escapeHtml(stock.name)}</h4>
+                            <div class="text-muted small">${escapeHtml(stock.code)}</div>
                         </div>
-                        <div class="focus-score mono">${stock.score ?? '-'}</div>
+                        <div class="focus-score mono">${escapeHtml(stock.score ?? '-')}</div>
                     </div>
                     <div class="focus-card-meta">
                         ${actionBadge(stock.action_label)}
@@ -294,8 +295,8 @@
             tbody.innerHTML = items.map(row => `
                 <tr class="portfolio-row">
                     <td>
-                        <strong>${row.name}</strong>
-                        <div class="text-muted small">${row.code}</div>
+                        <strong>${escapeHtml(row.name)}</strong>
+                        <div class="text-muted small">${escapeHtml(row.code)}</div>
                     </td>
                     <td class="text-end mono cell-num">${formatCurrency(row.current_price)}</td>
                     <td class="text-end mono cell-num">${formatCurrency(row.cost_price)}</td>

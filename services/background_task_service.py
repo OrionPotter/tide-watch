@@ -9,7 +9,11 @@ _tasks: set[asyncio.Task[Any]] = set()
 
 
 def create_task(coro: Coroutine[Any, Any, Any], *, name: str) -> asyncio.Task[Any]:
-    task = asyncio.create_task(coro, name=name)
+    try:
+        task = asyncio.create_task(coro, name=name)
+    except Exception:
+        coro.close()
+        raise
     if task is None:
         # Allows lightweight test doubles to replace asyncio.create_task.
         coro.close()

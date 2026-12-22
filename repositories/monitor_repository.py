@@ -1,9 +1,28 @@
 from utils.db import get_db_conn
 from models.monitor_stock import MonitorStock
-from datetime import datetime
 from utils.logger import get_logger
+from utils.stock_code import normalize_stock_code, stock_code_variants
 
 logger = get_logger('monitor_repository')
+
+
+def _affected_rows(result: str) -> bool:
+    parts = (result or '').split()
+    return bool(parts and parts[-1].isdigit() and int(parts[-1]) > 0)
+
+
+def _row_to_stock(row) -> MonitorStock:
+    return MonitorStock(
+        id=row['id'],
+        code=row['code'],
+        name=row['name'],
+        timeframe=row['timeframe'],
+        reasonable_pe_min=row['reasonable_pe_min'],
+        reasonable_pe_max=row['reasonable_pe_max'],
+        enabled=bool(row['enabled']),
+        created_at=row['created_at'],
+        updated_at=row['updated_at'],
+    )
 
 
 class MonitorStockRepository:
@@ -16,20 +35,7 @@ class MonitorStockRepository:
         async with get_db_conn() as conn:
             rows = await conn.fetch('SELECT * FROM monitor_stocks ORDER BY code')
             logger.debug(f"SQL: 查询返回 {len(rows)} 条记录")
-            return [
-                MonitorStock(
-                    id=row['id'],
-                    code=row['code'],
-                    name=row['name'],
-                    timeframe=row['timeframe'],
-                    reasonable_pe_min=row['reasonable_pe_min'],
-                    reasonable_pe_max=row['reasonable_pe_max'],
-                    enabled=bool(row['enabled']),
-                    created_at=row['created_at'],
-                    updated_at=row['updated_at']
-                )
-                for row in rows
-            ]
+            return [_row_to_stock(row) for row in rows]
 
     @staticmethod
     async def get_enabled():
@@ -38,95 +44,127 @@ class MonitorStockRepository:
         async with get_db_conn() as conn:
             rows = await conn.fetch('SELECT * FROM monitor_stocks WHERE enabled = 1 ORDER BY code')
             logger.debug(f"SQL: 查询返回 {len(rows)} 条记录")
-            return [
-                MonitorStock(
-                    id=row['id'],
-                    code=row['code'],
-                    name=row['name'],
-                    timeframe=row['timeframe'],
-                    reasonable_pe_min=row['reasonable_pe_min'],
-                    reasonable_pe_max=row['reasonable_pe_max'],
-                    enabled=bool(row['enabled']),
-                    created_at=row['created_at'],
-                    updated_at=row['updated_at']
-                )
-                for row in rows
-            ]
+            return [_row_to_stock(row) for row in rows]
 
     @staticmethod
     async def get_by_code(code):
         """根据代码获取监控股票"""
-        logger.debug(f"SQL: SELECT * FROM monitor_stocks WHERE code = '{code}'")
+        variants = stock_code_variants(code)
+        normalized = variants[0] if variants else code
+        logger.debug("SQL: 查询监控股票 %s", normalized)
         async with get_db_conn() as conn:
-            row = await conn.fetchrow('SELECT * FROM monitor_stocks WHERE code = $1', code)
+            row = await conn.fetchrow(
+                '''SELECT * FROM monitor_stocks
+                   WHERE code = ANY($1)
+                   ORDER BY CASE WHEN code = $2 THEN 0 ELSE 1 END
+                   LIMIT 1''',
+                variants,
+                normalized,
+            )
             if row:
                 logger.debug("SQL: 查询返回 1 条记录")
-                return MonitorStock(
-                    id=row['id'],
-                    code=row['code'],
-                    name=row['name'],
-                    timeframe=row['timeframe'],
-                    reasonable_pe_min=row['reasonable_pe_min'],
-                    reasonable_pe_max=row['reasonable_pe_max'],
-                    enabled=bool(row['enabled']),
-                    created_at=row['created_at'],
-                    updated_at=row['updated_at']
-                )
+                return _row_to_stock(row)
             logger.debug("SQL: 查询返回 0 条记录")
             return None
 
     @staticmethod
     async def add(code, name, timeframe, reasonable_pe_min=15, reasonable_pe_max=20):
         """添加监控股票"""
-        logger.info(f"SQL: INSERT INTO monitor_stocks (code, name, timeframe, reasonable_pe_min, reasonable_pe_max) VALUES ('{code}', '{name}', '{timeframe}', {reasonable_pe_min}, {reasonable_pe_max})")
+        normalized_code = normalize_stock_code(code)
+        logger.info("SQL: 新增监控股票 %s", normalized_code)
         async with get_db_conn() as conn:
             try:
                 await conn.execute(
                     '''INSERT INTO monitor_stocks
                        (code, name, timeframe, reasonable_pe_min, reasonable_pe_max)
                        VALUES ($1, $2, $3, $4, $5)''',
-                    code, name, timeframe, reasonable_pe_min, reasonable_pe_max
+                    normalized_code, name, timeframe, reasonable_pe_min, reasonable_pe_max
                 )
-                logger.info(f"SQL: 插入成功")
+                logger.info("SQL: 插入成功")
                 return True, "添加成功"
             except Exception as e:
-                logger.error(f"SQL: 插入失败: {str(e)}")
+                logger.error(f"SQL: 插入失败: {e}")
                 if 'unique' in str(e).lower() or 'duplicate' in str(e).lower():
                     return False, "监控股票已存在"
-                return False, str(e)
+                return False, "添加监控股票失败，请稍后重试"
 
     @staticmethod
-    async def update(code, name, timeframe, reasonable_pe_min, reasonable_pe_max):
-        """更新监控股票"""
-        logger.info(f"SQL: UPDATE monitor_stocks SET name = '{name}', timeframe = '{timeframe}', reasonable_pe_min = {reasonable_pe_min}, reasonable_pe_max = {reasonable_pe_max}, updated_at = CURRENT_TIMESTAMP WHERE code = '{code}'")
+    async def update(code, name=None, timeframe=None, reasonable_pe_min=None, reasonable_pe_max=None):
+        """更新监控股票（仅更新提供的字段）"""
+        fields = []
+        values = []
+        for column, value in (
+            ('name', name),
+            ('timeframe', timeframe),
+            ('reasonable_pe_min', reasonable_pe_min),
+            ('reasonable_pe_max', reasonable_pe_max),
+        ):
+            if value is not None:
+                fields.append(column)
+                values.append(value)
+        if not fields:
+            return False
+
+        variants = stock_code_variants(code)
+        normalized = variants[0] if variants else code
+        assignments = ', '.join(f'{column} = ${index + 1}' for index, column in enumerate(fields))
+        assignments += f', updated_at = CURRENT_TIMESTAMP'
+        variants_index = len(values) + 1
+        logger.info("SQL: 更新监控股票 %s 字段 %s", normalized, ','.join(fields))
         async with get_db_conn() as conn:
             result = await conn.execute(
-                '''UPDATE monitor_stocks
-                   SET name = $1, timeframe = $2, reasonable_pe_min = $3,
-                       reasonable_pe_max = $4, updated_at = CURRENT_TIMESTAMP
-                   WHERE code = $5''',
-                name, timeframe, reasonable_pe_min, reasonable_pe_max, code
+                f'''UPDATE monitor_stocks SET {assignments}
+                    WHERE code = (
+                        SELECT code FROM monitor_stocks
+                        WHERE code = ANY(${variants_index})
+                        ORDER BY CASE WHEN code = ${variants_index + 1} THEN 0 ELSE 1 END
+                        LIMIT 1
+                    )''',
+                *values,
+                variants,
+                normalized,
             )
-            logger.info(f"SQL: 更新成功")
-            return result == 'UPDATE 1'
+            logger.info("SQL: 更新完成: %s", result)
+            return _affected_rows(result)
 
     @staticmethod
     async def delete(code):
         """删除监控股票"""
-        logger.info(f"SQL: DELETE FROM monitor_stocks WHERE code = '{code}'")
+        variants = stock_code_variants(code)
+        normalized = variants[0] if variants else code
+        logger.info("SQL: 删除监控股票 %s", normalized)
         async with get_db_conn() as conn:
-            result = await conn.execute('DELETE FROM monitor_stocks WHERE code = $1', code)
-            logger.info(f"SQL: 删除成功")
-            return result == 'DELETE 1'
+            result = await conn.execute(
+                '''DELETE FROM monitor_stocks
+                   WHERE code = (
+                       SELECT code FROM monitor_stocks
+                       WHERE code = ANY($1)
+                       ORDER BY CASE WHEN code = $2 THEN 0 ELSE 1 END
+                       LIMIT 1
+                   )''',
+                variants,
+                normalized,
+            )
+            logger.info("SQL: 删除完成: %s", result)
+            return _affected_rows(result)
 
     @staticmethod
     async def toggle_enabled(code, enabled):
         """启用/禁用监控股票"""
-        logger.info(f"SQL: UPDATE monitor_stocks SET enabled = {int(enabled)}, updated_at = CURRENT_TIMESTAMP WHERE code = '{code}'")
+        variants = stock_code_variants(code)
+        normalized = variants[0] if variants else code
+        logger.info("SQL: 更新监控股票 %s 启用状态为 %s", normalized, bool(enabled))
         async with get_db_conn() as conn:
             result = await conn.execute(
-                'UPDATE monitor_stocks SET enabled = $1, updated_at = CURRENT_TIMESTAMP WHERE code = $2',
-                int(enabled), code
+                '''UPDATE monitor_stocks
+                   SET enabled = $1, updated_at = CURRENT_TIMESTAMP
+                   WHERE code = (
+                       SELECT code FROM monitor_stocks
+                       WHERE code = ANY($2)
+                       ORDER BY CASE WHEN code = $3 THEN 0 ELSE 1 END
+                       LIMIT 1
+                   )''',
+                int(enabled), variants, normalized
             )
-            logger.info(f"SQL: 更新成功")
-            return result == 'UPDATE 1'
+            logger.info("SQL: 更新完成: %s", result)
+            return _affected_rows(result)

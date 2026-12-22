@@ -28,35 +28,44 @@ class StockListRepository:
             ]
 
     @staticmethod
-    async def get_pending_update(limit=10):
+    async def get_pending_update(limit=10, exclude_codes=None):
         """获取需要更新的股票（每次最多 limit 条）
 
         判断规则：
         1. last_update 为空（从未更新过）
         2. 当前时间 - last_update > 12小时
-
-        Args:
-            limit: 每次返回的最大数量
-
-        Returns:
-            list: StockList 对象列表
+        3. 排除本轮已尝试处理的股票
         """
         twelve_hours_ago = datetime.now() - timedelta(hours=12)
+        excluded = list(exclude_codes or [])
 
         logger.debug(f"SQL: 获取需要更新的股票，limit={limit}, 12小时前={twelve_hours_ago}")
 
         async with get_db_conn() as conn:
-            rows = await conn.fetch(
-                '''SELECT code, name, last_update, created_at, updated_at
-                   FROM stock_list
-                   WHERE last_update IS NULL
-                      OR last_update < $1
-                   ORDER BY
-                       CASE WHEN last_update IS NULL THEN 0 ELSE 1 END,
-                       last_update ASC
-                   LIMIT $2''',
-                twelve_hours_ago, limit
-            )
+            if excluded:
+                rows = await conn.fetch(
+                    '''SELECT code, name, last_update, created_at, updated_at
+                       FROM stock_list
+                       WHERE (last_update IS NULL OR last_update < $1)
+                         AND NOT (code = ANY($3))
+                       ORDER BY
+                           CASE WHEN last_update IS NULL THEN 0 ELSE 1 END,
+                           last_update ASC
+                       LIMIT $2''',
+                    twelve_hours_ago, limit, excluded
+                )
+            else:
+                rows = await conn.fetch(
+                    '''SELECT code, name, last_update, created_at, updated_at
+                       FROM stock_list
+                       WHERE last_update IS NULL
+                          OR last_update < $1
+                       ORDER BY
+                           CASE WHEN last_update IS NULL THEN 0 ELSE 1 END,
+                           last_update ASC
+                       LIMIT $2''',
+                    twelve_hours_ago, limit
+                )
 
             logger.info(f"SQL: 查询返回 {len(rows)} 条记录")
             from models.stock_list import StockList
@@ -130,8 +139,8 @@ class StockListRepository:
                 logger.info(f"SQL: 批量插入/更新成功")
                 return True, len(data)
             except Exception as e:
-                logger.error(f"SQL: 批量插入/更新失败: {str(e)}")
-                return False, str(e)
+                logger.error(f"SQL: 批量插入/更新失败: {e}")
+                return False, "更新股票列表失败，请稍后重试"
 
     @staticmethod
     async def get_count():

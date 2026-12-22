@@ -1,3 +1,4 @@
+import math
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -7,11 +8,14 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from repositories.recap_repository import RecapRepository
 from utils.api_helpers import current_timestamp, success_response
 from utils.logger import get_logger
+from utils.paths import STATIC_DIR
 
 logger = get_logger('recap_routes')
 recap_router = APIRouter()
 
-UPLOAD_DIR = Path('static/uploads/recaps')
+UPLOAD_DIR = STATIC_DIR / 'uploads' / 'recaps'
+MAX_IMAGE_SIZE = 5 * 1024 * 1024
+ALLOWED_IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp', '.gif'}
 
 
 def _normalize_text(value: str | None) -> str | None:
@@ -23,38 +27,114 @@ def _normalize_text(value: str | None) -> str | None:
 
 def _parse_float(value: str | None) -> float | None:
     cleaned = _normalize_text(value)
-    return float(cleaned) if cleaned is not None else None
+    if cleaned is None:
+        return None
+    try:
+        parsed = float(cleaned)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=400, detail='数值格式不正确')
+    if not math.isfinite(parsed):
+        raise HTTPException(status_code=400, detail='数值格式不正确')
+    return parsed
 
 
 def _parse_datetime(value: str) -> datetime:
+    cleaned = (value or '').strip()
     for fmt in ('%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M'):
         try:
-            return datetime.strptime(value, fmt)
+            return datetime.strptime(cleaned, fmt)
         except ValueError:
             continue
     raise HTTPException(status_code=400, detail='时间格式不正确')
+
+
+def _matches_image_signature(content: bytes, suffix: str) -> bool:
+    if suffix == '.png':
+        return content.startswith(b'\x89PNG\r\n\x1a\n')
+    if suffix in {'.jpg', '.jpeg'}:
+        return content.startswith(b'\xff\xd8\xff')
+    if suffix == '.gif':
+        return content[:6] in {b'GIF87a', b'GIF89a'}
+    if suffix == '.webp':
+        return len(content) >= 12 and content[:4] == b'RIFF' and content[8:12] == b'WEBP'
+    return False
 
 
 async def _save_image(image: UploadFile | None) -> str | None:
     if image is None or not image.filename:
         return None
     suffix = Path(image.filename).suffix.lower()
-    if suffix not in {'.png', '.jpg', '.jpeg', '.webp', '.gif'}:
+    if suffix not in ALLOWED_IMAGE_SUFFIXES:
         raise HTTPException(status_code=400, detail='仅支持 png/jpg/jpeg/webp/gif 图片')
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    filename = f'{uuid4().hex}{suffix}'
-    target_path = UPLOAD_DIR / filename
-    content = await image.read()
-    target_path.write_bytes(content)
+    content = await image.read(MAX_IMAGE_SIZE + 1)
+    if not content:
+        raise HTTPException(status_code=400, detail='图片内容为空')
+    if len(content) > MAX_IMAGE_SIZE:
+        raise HTTPException(status_code=400, detail='图片大小不能超过 5MB')
+    if not _matches_image_signature(content, suffix):
+        raise HTTPException(status_code=400, detail='图片文件内容与格式不匹配')
+    try:
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        filename = f'{uuid4().hex}{suffix}'
+        target_path = UPLOAD_DIR / filename
+        target_path.write_bytes(content)
+    except OSError:
+        logger.exception('保存复盘图片失败')
+        raise HTTPException(status_code=500, detail='图片保存失败，请稍后重试')
     return f'/static/uploads/recaps/{filename}'
 
 
 def _delete_image(image_path: str | None) -> None:
     if not image_path:
         return
-    local_path = Path(image_path.lstrip('/'))
-    if local_path.exists():
-        local_path.unlink()
+    filename = Path(image_path).name
+    if not filename:
+        return
+    base_dir = UPLOAD_DIR.resolve()
+    target_path = (base_dir / filename).resolve()
+    if target_path.parent != base_dir:
+        return
+    try:
+        if target_path.is_file():
+            target_path.unlink()
+    except OSError:
+        logger.warning(f'删除复盘图片失败: {image_path}')
+
+
+def _parse_recap_fields(
+    *,
+    review_date: str,
+    stock_name: str,
+    stock_code: str | None,
+    take_profit: str | None,
+    stop_loss: str | None,
+    risk_reward_ratio: str | None,
+    profit_amount: str | None,
+    is_success: str,
+    failure_reason: str | None,
+    strategy_tag: str | None,
+    summary: str | None,
+    lessons_learned: str | None,
+    notes: str | None,
+) -> dict:
+    cleaned_name = (stock_name or '').strip()
+    if not cleaned_name:
+        raise HTTPException(status_code=400, detail='股票名称不能为空')
+    return {
+        'review_date': _parse_datetime(review_date),
+        'stock_name': cleaned_name,
+        'stock_code': _normalize_text(stock_code),
+        'take_profit': _parse_float(take_profit),
+        'stop_loss': _parse_float(stop_loss),
+        'risk_reward_ratio': _parse_float(risk_reward_ratio),
+        'profit_amount': _parse_float(profit_amount),
+        'is_success': (is_success or '').lower() == 'true',
+        'failure_reason': _normalize_text(failure_reason),
+        'strategy_tag': _normalize_text(strategy_tag),
+        'summary': _normalize_text(summary),
+        'lessons_learned': _normalize_text(lessons_learned),
+        'notes': _normalize_text(notes),
+    }
 
 
 @recap_router.get('')
@@ -91,23 +171,27 @@ async def create_recap(
     image: UploadFile | None = File(None),
 ):
     logger.info(f'POST /api/recaps {stock_name}')
-    image_path = await _save_image(image)
-    record_id = await RecapRepository.create_record(
-        review_date=_parse_datetime(review_date),
-        stock_name=stock_name.strip(),
-        stock_code=_normalize_text(stock_code),
-        take_profit=_parse_float(take_profit),
-        stop_loss=_parse_float(stop_loss),
-        risk_reward_ratio=_parse_float(risk_reward_ratio),
-        profit_amount=_parse_float(profit_amount),
-        is_success=is_success.lower() == 'true',
-        failure_reason=_normalize_text(failure_reason),
-        strategy_tag=_normalize_text(strategy_tag),
-        summary=_normalize_text(summary),
-        lessons_learned=_normalize_text(lessons_learned),
-        notes=_normalize_text(notes),
-        image_path=image_path,
+    fields = _parse_recap_fields(
+        review_date=review_date,
+        stock_name=stock_name,
+        stock_code=stock_code,
+        take_profit=take_profit,
+        stop_loss=stop_loss,
+        risk_reward_ratio=risk_reward_ratio,
+        profit_amount=profit_amount,
+        is_success=is_success,
+        failure_reason=failure_reason,
+        strategy_tag=strategy_tag,
+        summary=summary,
+        lessons_learned=lessons_learned,
+        notes=notes,
     )
+    image_path = await _save_image(image)
+    try:
+        record_id = await RecapRepository.create_record(**fields, image_path=image_path)
+    except Exception:
+        _delete_image(image_path)
+        raise
     return success_response(timestamp=current_timestamp(), data={'id': record_id, 'image_path': image_path})
 
 
@@ -135,34 +219,48 @@ async def update_recap(
     if existing is None:
         raise HTTPException(status_code=404, detail='复盘记录不存在')
 
-    image_path = existing.image_path
+    fields = _parse_recap_fields(
+        review_date=review_date,
+        stock_name=stock_name,
+        stock_code=stock_code,
+        take_profit=take_profit,
+        stop_loss=stop_loss,
+        risk_reward_ratio=risk_reward_ratio,
+        profit_amount=profit_amount,
+        is_success=is_success,
+        failure_reason=failure_reason,
+        strategy_tag=strategy_tag,
+        summary=summary,
+        lessons_learned=lessons_learned,
+        notes=notes,
+    )
+
     new_image_path = await _save_image(image)
     if new_image_path:
-        _delete_image(existing.image_path)
         image_path = new_image_path
-    elif keep_existing_image.lower() != 'true':
-        _delete_image(existing.image_path)
+    elif (keep_existing_image or '').lower() != 'true':
         image_path = None
+    else:
+        image_path = existing.image_path
 
-    updated = await RecapRepository.update_record(
-        record_id=record_id,
-        review_date=_parse_datetime(review_date),
-        stock_name=stock_name.strip(),
-        stock_code=_normalize_text(stock_code),
-        take_profit=_parse_float(take_profit),
-        stop_loss=_parse_float(stop_loss),
-        risk_reward_ratio=_parse_float(risk_reward_ratio),
-        profit_amount=_parse_float(profit_amount),
-        is_success=is_success.lower() == 'true',
-        failure_reason=_normalize_text(failure_reason),
-        strategy_tag=_normalize_text(strategy_tag),
-        summary=_normalize_text(summary),
-        lessons_learned=_normalize_text(lessons_learned),
-        notes=_normalize_text(notes),
-        image_path=image_path,
-    )
+    try:
+        updated = await RecapRepository.update_record(
+            record_id=record_id,
+            **fields,
+            image_path=image_path,
+        )
+    except Exception:
+        if new_image_path:
+            _delete_image(new_image_path)
+        raise
     if not updated:
+        if new_image_path:
+            _delete_image(new_image_path)
         raise HTTPException(status_code=404, detail='复盘记录不存在')
+
+    old_image_path = existing.image_path
+    if old_image_path and old_image_path != image_path:
+        _delete_image(old_image_path)
     return success_response(timestamp=current_timestamp(), data={'id': record_id, 'image_path': image_path})
 
 

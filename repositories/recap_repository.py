@@ -62,7 +62,6 @@ class RecapRepository:
 
     @staticmethod
     async def list_records(limit: int = 100) -> list[RecapRecord]:
-        await RecapRepository.ensure_table()
         async with get_db_conn() as conn:
             rows = await conn.fetch(
                 '''
@@ -77,7 +76,6 @@ class RecapRepository:
 
     @staticmethod
     async def get_record(record_id: int) -> RecapRecord | None:
-        await RecapRepository.ensure_table()
         async with get_db_conn() as conn:
             row = await conn.fetchrow(
                 '''
@@ -107,7 +105,6 @@ class RecapRepository:
         notes: str | None,
         image_path: str | None,
     ) -> int:
-        await RecapRepository.ensure_table()
         async with get_db_conn() as conn:
             row = await conn.fetchrow(
                 '''
@@ -153,7 +150,6 @@ class RecapRepository:
         notes: str | None,
         image_path: str | None,
     ) -> bool:
-        await RecapRepository.ensure_table()
         async with get_db_conn() as conn:
             result = await conn.execute(
                 '''
@@ -195,7 +191,6 @@ class RecapRepository:
 
     @staticmethod
     async def delete_record(record_id: int) -> bool:
-        await RecapRepository.ensure_table()
         async with get_db_conn() as conn:
             result = await conn.execute('DELETE FROM trade_recaps WHERE id = $1', record_id)
             return result.endswith('1')

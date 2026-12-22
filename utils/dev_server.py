@@ -27,8 +27,8 @@ def sources():
     return files
 
 
-def serve(app, port):
-    server = uvicorn.Server(uvicorn.Config(app, host='0.0.0.0', port=port))
+def serve(app, port, host='127.0.0.1'):
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port))
 
     def stop_on_eof():
         # The supervisor closes this pipe on reload or exit.
@@ -39,13 +39,26 @@ def serve(app, port):
     server.run()
 
 
+def resolve_host():
+    from utils.security import auth_enabled, is_loopback_host
+
+    host = os.getenv('TIDEWATCH_HOST', '127.0.0.1').strip() or '127.0.0.1'
+    if not is_loopback_host(host) and not auth_enabled():
+        raise SystemExit(
+            '拒绝在未配置身份验证的情况下监听非本机地址。'
+            '请设置 TIDEWATCH_AUTH_USERNAME 和 TIDEWATCH_AUTH_PASSWORD，或改用 TIDEWATCH_HOST=127.0.0.1。'
+        )
+    return host
+
+
 def run(app):
     port = int(os.getenv('TIDEWATCH_PORT', '5000'))
+    host = resolve_host()
     if '--reload-worker' in sys.argv:
-        serve(app, port)
+        serve(app, port, host)
         return
     if os.getenv('TIDEWATCH_RELOAD', 'true').lower() not in {'true', '1', 'yes'}:
-        uvicorn.run(app, host='0.0.0.0', port=port)
+        uvicorn.run(app, host=host, port=port)
         return
 
     print('Tidewatch: Python auto-reload enabled', flush=True)

@@ -43,7 +43,6 @@ class AnalysisRepository:
 
     @staticmethod
     async def upsert_prompt_asset(*, asset_key: str, category: str, source_path: str, content: str) -> None:
-        await AnalysisRepository.ensure_table()
         async with get_db_conn() as conn:
             await conn.execute(
                 '''
@@ -63,7 +62,6 @@ class AnalysisRepository:
 
     @staticmethod
     async def list_prompt_assets() -> list[dict]:
-        await AnalysisRepository.ensure_table()
         async with get_db_conn() as conn:
             rows = await conn.fetch(
                 '''
@@ -86,7 +84,6 @@ class AnalysisRepository:
         input_payload: dict,
         analysis_markdown: str,
     ) -> int:
-        await AnalysisRepository.ensure_table()
         async with get_db_conn() as conn:
             row = await conn.fetchrow(
                 '''
@@ -108,7 +105,6 @@ class AnalysisRepository:
 
     @staticmethod
     async def list_reports(limit: int = 50) -> list[dict]:
-        await AnalysisRepository.ensure_table()
         async with get_db_conn() as conn:
             rows = await conn.fetch(
                 '''
@@ -123,7 +119,6 @@ class AnalysisRepository:
 
     @staticmethod
     async def get_report(report_id: int) -> dict | None:
-        await AnalysisRepository.ensure_table()
         async with get_db_conn() as conn:
             row = await conn.fetchrow(
                 '''
@@ -137,7 +132,6 @@ class AnalysisRepository:
 
     @staticmethod
     async def delete_report(report_id: int) -> bool:
-        await AnalysisRepository.ensure_table()
         async with get_db_conn() as conn:
             result = await conn.execute('DELETE FROM analysis_reports WHERE id = $1', report_id)
             return result.endswith('1')

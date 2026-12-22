@@ -79,8 +79,14 @@ class MonitorService:
         return await MonitorStockRepository.add(code, name, timeframe, pe_min, pe_max)
 
     @staticmethod
-    async def update_monitor_stock(code, name, timeframe, pe_min, pe_max):
-        success = await MonitorStockRepository.update(code, name, timeframe, pe_min, pe_max)
+    async def update_monitor_stock(code, name=None, timeframe=None, pe_min=None, pe_max=None):
+        success = await MonitorStockRepository.update(
+            code,
+            name=name,
+            timeframe=timeframe,
+            reasonable_pe_min=pe_min,
+            reasonable_pe_max=pe_max,
+        )
         return success_or_failure(success, '更新成功', '更新失败')
 
     @staticmethod

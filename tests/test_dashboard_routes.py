@@ -1,5 +1,7 @@
 from unittest.mock import AsyncMock, patch
 
+from utils.api_helpers import INTERNAL_ERROR_MESSAGE
+
 
 class TestDashboardRoutes:
     def test_get_dashboard_success(self, client):
@@ -66,4 +68,4 @@ class TestDashboardRoutes:
             response = client.get('/api/dashboard')
 
             assert response.status_code == 500
-            assert response.json()['detail'] == 'dashboard failed'
+            assert response.json()['detail'] == INTERNAL_ERROR_MESSAGE

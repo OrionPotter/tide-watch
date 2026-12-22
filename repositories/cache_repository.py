@@ -211,3 +211,9 @@ class MonitorDataCacheRepository:
                 hours
             )
             return int(result.split()[-1])
+
+    @staticmethod
+    async def clear_all():
+        """清空监控缓存，供 K 线更新完成后调用"""
+        async with get_db_conn() as conn:
+            return await conn.execute('DELETE FROM monitor_data_cache')

@@ -1,6 +1,6 @@
 ﻿import asyncio
-import datetime
 import os
+import time
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -11,9 +11,11 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from api.router_registry import register_api_routers
+from utils.api_helpers import INTERNAL_ERROR_MESSAGE
 from utils.db import DatabaseUnavailableError, close_db_pool, init_db_pool
 from utils.logger import get_logger
 from utils.paths import STATIC_DIR
+from utils.security import SecurityMiddleware, get_cors_origins
 from utils.template_renderer import render_page
 
 load_dotenv()
@@ -63,11 +65,10 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await app.state.dashboard.close()
-
-    SchedulerService.shutdown()
-    await shutdown_background_tasks()
-    await close_db_pool()
-    logger.info('数据库连接池已关闭')
+        SchedulerService.shutdown()
+        await shutdown_background_tasks()
+        await close_db_pool()
+        logger.info('数据库连接池已关闭')
 
 
 PAGE_TEMPLATES = {
@@ -92,25 +93,22 @@ def register_page_routes(app: FastAPI) -> None:
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
     app.mount('/static', StaticFiles(directory=str(STATIC_DIR)), name='static')
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[
-            origin.strip()
-            for origin in os.getenv('CORS_ORIGINS', 'http://localhost:5173').split(',')
-            if origin.strip()
-        ],
-        allow_credentials=os.getenv('CORS_ALLOW_CREDENTIALS', 'false').lower() == 'true',
-        allow_methods=['*'],
-        allow_headers=['*'],
-    )
+    cors_origins = get_cors_origins()
+    if cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials=os.getenv('CORS_ALLOW_CREDENTIALS', 'false').lower() == 'true',
+            allow_methods=['*'],
+            allow_headers=['*'],
+        )
+    app.add_middleware(SecurityMiddleware)
 
     @app.middleware('http')
     async def log_requests(request: Request, call_next):
-        import time
-
         path = request.url.path
         if not path.startswith('/static'):
-            print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] 请求开始 {request.method} {path}")
+            logger.info('请求开始 %s %s', request.method, path)
 
         start_time = time.time()
         response = await call_next(request)
@@ -122,18 +120,21 @@ def create_app() -> FastAPI:
         process_time = time.time() - start_time
 
         if not path.startswith('/static'):
-            print(
-                f"[{datetime.datetime.now().strftime('%H:%M:%S')}] 请求完成: {request.method} {path} - 状态 {response.status_code} - 耗时 {process_time:.2f}s"
+            logger.info(
+                '请求完成: %s %s - 状态 %s - 耗时 %.2fs',
+                request.method, path, response.status_code, process_time,
             )
-
         return response
 
     @app.exception_handler(DatabaseUnavailableError)
-    async def handle_database_unavailable(_: Request, exc: DatabaseUnavailableError):
-        return JSONResponse(
-            status_code=503,
-            content={'detail': str(exc)},
-        )
+    async def handle_database_unavailable(request: Request, exc: DatabaseUnavailableError):
+        logger.error('数据库不可用: %s %s - %s', request.method, request.url.path, exc)
+        return JSONResponse(status_code=503, content={'detail': '数据库暂时不可用，请稍后重试'})
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(request: Request, exc: Exception):
+        logger.exception('请求处理失败: %s %s', request.method, request.url.path)
+        return JSONResponse(status_code=500, content={'detail': INTERNAL_ERROR_MESSAGE})
 
     @app.get('/learn/{slug}', response_class=HTMLResponse)
     async def learn_article_page(request: Request, slug: str):
