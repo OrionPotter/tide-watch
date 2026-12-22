@@ -4,6 +4,7 @@ from datetime import datetime
 
 from repositories.stock_list_repository import StockListRepository
 from utils.logger import get_logger
+from utils.stock_code import normalize_stock_code
 
 logger = get_logger('stock_list_service')
 
@@ -23,7 +24,23 @@ class StockListService:
                 df = ak.stock_zh_a_spot_em()
             stock_list = df[['代码', '名称']].copy()
             stock_list.columns = ['code', 'name']
-            result = stock_list.to_dict('records')
+            result = []
+            seen = set()
+            for row in stock_list.to_dict('records'):
+                raw_code = str(row.get('code') or '').strip()
+                if raw_code.isdigit() and len(raw_code) <= 6:
+                    raw_code = raw_code.zfill(6)
+                try:
+                    code = normalize_stock_code(raw_code)
+                except ValueError:
+                    continue
+                name = str(row.get('name') or '').strip()
+                if not name or code in seen:
+                    continue
+                seen.add(code)
+                result.append({'code': code, 'name': name})
+            if not result:
+                raise ValueError("股票列表为空或格式异常")
             logger.info(f'成功获取 {len(result)} 只股票')
             return result
         except Exception as exc:

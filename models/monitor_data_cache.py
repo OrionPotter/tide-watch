@@ -22,7 +22,7 @@ class MonitorDataCache:
     ema21: Optional[float]
     ema42: Optional[float]
     eps_forecast: Optional[float]
-    created_at: datetime
+    refreshed_at: datetime
 
     def to_dict(self):
         """转换为字典"""
@@ -42,5 +42,5 @@ class MonitorDataCache:
             'ema21': self.ema21,
             'ema42': self.ema42,
             'eps_forecast': self.eps_forecast,
-            'created_at': self.created_at.strftime('%Y-%m-%d %H:%M:%S') if self.created_at else None
+            'refreshed_at': self.refreshed_at.strftime('%Y-%m-%d %H:%M:%S') if self.refreshed_at else None
         }

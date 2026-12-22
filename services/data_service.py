@@ -364,7 +364,7 @@ class DataService:
 
             logger.info(f'批量获取 EPS 完成，耗时: {time.time() - eps_start:.2f}s')
 
-        # 仅写入本次重新计算的记录，避免刷新已有缓存的 created_at 导致缓存永不过期
+        # 仅写入本次重新计算的记录，避免刷新已有缓存的 refreshed_at 导致缓存永不过期
         cache_data_list = []
         for result in new_results:
             cache_data_list.append({

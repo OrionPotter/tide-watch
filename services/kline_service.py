@@ -292,7 +292,14 @@ class KlineService:
 
         if kline_data_dict:
             save_start = time.time()
-            saved_count, _, records = await KlineRepository.save_all_batch(kline_data_dict)
+            try:
+                saved_count, _, records = await KlineRepository.save_all_batch(kline_data_dict)
+            except Exception as exc:
+                logger.error("批量保存失败: %s", exc)
+                saved_count, records = 0, 0
+                failed_codes = set(kline_data_dict)
+                succeeded_codes = [code for code in succeeded_codes if code not in failed_codes]
+                success_count = max(0, success_count - len(failed_codes))
             save_time = time.time() - save_start
             logger.info("批量保存完成: %s 只股票，%s 条记录，耗时: %.2f秒", saved_count, records, save_time)
         else:

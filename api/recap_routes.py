@@ -9,6 +9,7 @@ from repositories.recap_repository import RecapRepository
 from utils.api_helpers import current_timestamp, success_response
 from utils.logger import get_logger
 from utils.paths import STATIC_DIR
+from utils.stock_code import normalize_stock_code
 
 logger = get_logger('recap_routes')
 recap_router = APIRouter()
@@ -23,6 +24,16 @@ def _normalize_text(value: str | None) -> str | None:
         return None
     cleaned = value.strip()
     return cleaned or None
+
+
+def _parse_stock_code(value: str | None) -> str | None:
+    cleaned = _normalize_text(value)
+    if cleaned is None:
+        return None
+    try:
+        return normalize_stock_code(cleaned)
+    except ValueError:
+        raise HTTPException(status_code=400, detail='股票代码格式不正确')
 
 
 def _parse_float(value: str | None) -> float | None:
@@ -123,7 +134,7 @@ def _parse_recap_fields(
     return {
         'review_date': _parse_datetime(review_date),
         'stock_name': cleaned_name,
-        'stock_code': _normalize_text(stock_code),
+        'stock_code': _parse_stock_code(stock_code),
         'take_profit': _parse_float(take_profit),
         'stop_loss': _parse_float(stop_loss),
         'risk_reward_ratio': _parse_float(risk_reward_ratio),

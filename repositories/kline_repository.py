@@ -142,7 +142,7 @@ class KlineRepository:
                 raise
             except Exception as e:
                 logger.error(f"SQL: 批量保存失败: {e}")
-                return 0, len(kline_data_dict), 0
+                raise
 
     @staticmethod
     async def get_batch_by_codes(codes, limit=250):
@@ -364,12 +364,13 @@ class KlineRepository:
             try:
                 await conn.execute(
                     '''INSERT INTO kline_update_log
-                       (update_date, success_count, total_count, status, created_at)
-                       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+                       (update_date, success_count, total_count, status, created_at, updated_at)
+                       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                        ON CONFLICT (update_date) DO UPDATE
                        SET success_count = EXCLUDED.success_count,
                            total_count = EXCLUDED.total_count,
-                           status = EXCLUDED.status''',
+                           status = EXCLUDED.status,
+                           updated_at = CURRENT_TIMESTAMP''',
                     today, success_count, total_count, status
                 )
                 return True

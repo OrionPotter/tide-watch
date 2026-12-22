@@ -53,7 +53,7 @@ class MonitorDataCacheRepository:
                 await conn.executemany(
                     '''INSERT INTO monitor_data_cache
                        (code, timeframe, current_price, ema144, ema188, ema5, ema10, ema20,
-                        ema30, ema60, ema7, ema21, ema42, eps_forecast, created_at)
+                        ema30, ema60, ema7, ema21, ema42, eps_forecast, refreshed_at)
                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CURRENT_TIMESTAMP)
                        ON CONFLICT (code, timeframe) DO UPDATE
                        SET current_price = EXCLUDED.current_price,
@@ -68,7 +68,7 @@ class MonitorDataCacheRepository:
                            ema21 = EXCLUDED.ema21,
                            ema42 = EXCLUDED.ema42,
                            eps_forecast = EXCLUDED.eps_forecast,
-                           created_at = CURRENT_TIMESTAMP''',
+                           refreshed_at = CURRENT_TIMESTAMP''',
                     all_values
                 )
                 logger.info(f"SQL: 批量保存成功，{len(cache_data_list)} 条记录")
@@ -118,14 +118,14 @@ class MonitorDataCacheRepository:
 
             rows = await conn.fetch(
                 '''SELECT id, code, timeframe, current_price, ema144, ema188,
-                          ema5, ema10, ema20, ema30, ema60, ema7, ema21, ema42, eps_forecast, created_at
+                          ema5, ema10, ema20, ema30, ema60, ema7, ema21, ema42, eps_forecast, refreshed_at
                    FROM monitor_data_cache
-                   WHERE created_at >= CURRENT_TIMESTAMP - make_interval(mins => $3::int)
+                   WHERE refreshed_at >= CURRENT_TIMESTAMP - make_interval(mins => $3::int)
                      AND (code, timeframe) IN (
                        SELECT code, timeframe
                        FROM UNNEST($1::text[], $2::text[]) AS requested(code, timeframe)
                    )
-                   ORDER BY code, timeframe, created_at DESC''',
+                   ORDER BY code, timeframe, refreshed_at DESC''',
                 codes, timeframes, max_age_minutes
             )
 
@@ -152,7 +152,7 @@ class MonitorDataCacheRepository:
                     ema21=MonitorDataCacheRepository.convert_value(row['ema21']),
                     ema42=MonitorDataCacheRepository.convert_value(row['ema42']),
                     eps_forecast=MonitorDataCacheRepository.convert_value(row['eps_forecast']),
-                    created_at=row['created_at']
+                    refreshed_at=row['refreshed_at']
                 )
 
             return result
@@ -170,7 +170,7 @@ class MonitorDataCacheRepository:
         """清理过期数据"""
         async with get_db_conn() as conn:
             result = await conn.execute(
-                "DELETE FROM monitor_data_cache WHERE created_at < NOW() - INTERVAL '1 hour' * $1",
+                "DELETE FROM monitor_data_cache WHERE refreshed_at < NOW() - INTERVAL '1 hour' * $1",
                 hours
             )
             return int(result.split()[-1])

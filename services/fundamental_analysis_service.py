@@ -21,7 +21,7 @@ logger = get_logger('fundamental_analysis_service')
 
 
 class FundamentalAnalysisService:
-    REPORT_PERIOD = 'fundamental'
+    REPORT_TYPE = 'fundamental'
     FINANCIAL_REPORT_LIMIT = 12
     FINANCIAL_FIELDS = (
         '报告期',
@@ -448,7 +448,7 @@ class FundamentalAnalysisService:
         pe_min = getattr(monitor_stock, 'reasonable_pe_min', None) if monitor_stock is not None else None
         pe_max = getattr(monitor_stock, 'reasonable_pe_max', None) if monitor_stock is not None else None
         input_payload = FundamentalAnalysisService._build_input_payload(
-            code=raw_code,
+            code=canonical,
             stock_name=stock_name,
             financial_reports=financial_reports,
             current_price=current_price,
@@ -465,10 +465,10 @@ class FundamentalAnalysisService:
 
         period_count = len(financial_reports)
         report_id = await AnalysisRepository.create_report(
-            code=raw_code,
+            code=canonical,
             stock_name=stock_name,
-            period=FundamentalAnalysisService.REPORT_PERIOD,
-            kline_count=period_count,
+            report_type=FundamentalAnalysisService.REPORT_TYPE,
+            financial_period_count=period_count,
             model_name=model_name,
             prompt_text=prompt,
             input_payload=input_payload,
@@ -477,10 +477,9 @@ class FundamentalAnalysisService:
 
         return {
             'id': report_id,
-            'code': raw_code,
+            'code': canonical,
             'stock_name': stock_name,
-            'period': FundamentalAnalysisService.REPORT_PERIOD,
-            'kline_count': period_count,
+            'report_type': FundamentalAnalysisService.REPORT_TYPE,
             'financial_period_count': period_count,
             'latest_report_period': input_payload['latest_report_period'],
             'model_name': model_name,
@@ -491,10 +490,7 @@ class FundamentalAnalysisService:
     @staticmethod
     def _decorate_report(report: dict) -> dict:
         decorated = dict(report)
-        period_count = decorated.get('financial_period_count')
-        if period_count is None:
-            period_count = decorated.get('kline_count')
-        decorated['financial_period_count'] = period_count
+        decorated['financial_period_count'] = decorated.get('financial_period_count')
         if not decorated.get('latest_report_period'):
             input_payload = decorated.get('input_payload')
             if isinstance(input_payload, dict):
@@ -504,7 +500,7 @@ class FundamentalAnalysisService:
 
     @staticmethod
     async def list_reports(limit: int = 50) -> list[dict]:
-        reports = await AnalysisRepository.list_reports(limit=limit, period=FundamentalAnalysisService.REPORT_PERIOD)
+        reports = await AnalysisRepository.list_reports(limit=limit, report_type=FundamentalAnalysisService.REPORT_TYPE)
         result = []
         for report in reports:
             hydrated = await FundamentalAnalysisService._hydrate_stock_name(report)
@@ -514,7 +510,7 @@ class FundamentalAnalysisService:
     @staticmethod
     async def get_report(report_id: int) -> dict | None:
         report = await AnalysisRepository.get_report(report_id)
-        if report is None or report.get('period') != FundamentalAnalysisService.REPORT_PERIOD:
+        if report is None or report.get('report_type') != FundamentalAnalysisService.REPORT_TYPE:
             return None
         hydrated = await FundamentalAnalysisService._hydrate_stock_name(report)
         return FundamentalAnalysisService._decorate_report(hydrated)

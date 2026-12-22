@@ -68,6 +68,28 @@ class TestRecapRoutes:
         assert call_kwargs['failure_reason'] is None
         assert call_kwargs['is_success'] is True
 
+    def test_create_recap_normalizes_bare_stock_code(self, client):
+        form_data = self._form_data()
+        form_data['stock_code'] = '600000'
+        with patch('api.recap_routes._save_image', new_callable=AsyncMock) as mock_save, \
+             patch('api.recap_routes.RecapRepository.create_record', new_callable=AsyncMock) as mock_create:
+            mock_save.return_value = None
+            mock_create.return_value = 8
+
+            response = client.post('/api/recaps', data=form_data)
+
+        assert response.status_code == 200
+        assert mock_create.call_args.kwargs['stock_code'] == 'sh600000'
+
+    def test_create_recap_invalid_stock_code(self, client):
+        form_data = self._form_data()
+        form_data['stock_code'] = 'not-a-code'
+
+        response = client.post('/api/recaps', data=form_data)
+
+        assert response.status_code == 400
+        assert response.json()['detail'] == '股票代码格式不正确'
+
     def test_create_recap_invalid_datetime(self, client):
         form_data = self._form_data()
         form_data['review_date'] = 'bad-date'

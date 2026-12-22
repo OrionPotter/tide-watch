@@ -56,7 +56,7 @@ async function loadReport() {
         const latestPeriod = report.latest_report_period
             || (report.input_payload && report.input_payload.latest_report_period)
             || '-';
-        const periodCount = report.financial_period_count ?? report.kline_count ?? '-';
+        const periodCount = report.financial_period_count ?? '-';
         document.getElementById('analysis-title').textContent = `${report.stock_name || report.code} 基本面分析`;
         meta.textContent = `${formatDateCompact(report.created_at)} / 最新报告期 ${latestPeriod} / ${periodCount} 期财务 / ${report.model_name}`;
         content.innerHTML = renderSafeMarkdown(report.analysis_markdown || '');

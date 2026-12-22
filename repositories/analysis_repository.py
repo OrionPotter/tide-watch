@@ -21,8 +21,8 @@ class AnalysisRepository:
         *,
         code: str,
         stock_name: str,
-        period: str,
-        kline_count: int,
+        report_type: str,
+        financial_period_count: int,
         model_name: str,
         prompt_text: str,
         input_payload: dict,
@@ -32,14 +32,14 @@ class AnalysisRepository:
             row = await conn.fetchrow(
                 '''
                 INSERT INTO analysis_reports (
-                    code, stock_name, period, kline_count, model_name, prompt_text, input_payload, analysis_markdown
+                    code, stock_name, report_type, financial_period_count, model_name, prompt_text, input_payload, analysis_markdown
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
                 RETURNING id
                 ''',
                 code,
                 stock_name,
-                period,
-                kline_count,
+                report_type,
+                financial_period_count,
                 model_name,
                 prompt_text,
                 json.dumps(input_payload, ensure_ascii=False),
@@ -48,24 +48,24 @@ class AnalysisRepository:
             return row['id']
 
     @staticmethod
-    async def list_reports(limit: int = 50, period: str | None = None) -> list[dict]:
+    async def list_reports(limit: int = 50, report_type: str | None = None) -> list[dict]:
         async with get_db_conn() as conn:
-            if period:
+            if report_type:
                 rows = await conn.fetch(
                     '''
-                    SELECT id, code, stock_name, period, kline_count, model_name, created_at
+                    SELECT id, code, stock_name, report_type, financial_period_count, model_name, created_at
                     FROM analysis_reports
-                    WHERE period = $2
+                    WHERE report_type = $2
                     ORDER BY created_at DESC
                     LIMIT $1
                     ''',
                     limit,
-                    period,
+                    report_type,
                 )
             else:
                 rows = await conn.fetch(
                     '''
-                    SELECT id, code, stock_name, period, kline_count, model_name, created_at
+                    SELECT id, code, stock_name, report_type, financial_period_count, model_name, created_at
                     FROM analysis_reports
                     ORDER BY created_at DESC
                     LIMIT $1
@@ -79,7 +79,7 @@ class AnalysisRepository:
         async with get_db_conn() as conn:
             row = await conn.fetchrow(
                 '''
-                SELECT id, code, stock_name, period, kline_count, model_name, prompt_text, input_payload, analysis_markdown, created_at
+                SELECT id, code, stock_name, report_type, financial_period_count, model_name, prompt_text, input_payload, analysis_markdown, created_at
                 FROM analysis_reports
                 WHERE id = $1
                 ''',

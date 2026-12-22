@@ -224,7 +224,7 @@ async def test_monitor_cache_batch_query_uses_db_freshness_and_converts_values(m
             'ema21': None,
             'ema42': None,
             'eps_forecast': Decimal('1.35'),
-            'created_at': now,
+            'refreshed_at': now,
         },
         {
             'id': 2,
@@ -242,7 +242,7 @@ async def test_monitor_cache_batch_query_uses_db_freshness_and_converts_values(m
             'ema21': None,
             'ema42': None,
             'eps_forecast': None,
-            'created_at': now,
+            'refreshed_at': now,
         },
     ]
     monkeypatch.setattr(cache_repository, 'get_db_conn', lambda: _ctx(conn))
@@ -258,6 +258,7 @@ async def test_monitor_cache_batch_query_uses_db_freshness_and_converts_values(m
 
     sql, codes, timeframes, max_age = conn.fetch.await_args.args
     assert 'CURRENT_TIMESTAMP' in sql
+    assert 'refreshed_at' in sql
     assert 'UNNEST' in sql
     assert codes == ['sh600900']
     assert timeframes == ['1d']
@@ -366,6 +367,49 @@ async def test_stock_list_repository_pagination_and_search_escaping(monkeypatch)
     assert 'ESCAPE' in sql
     assert pattern == '%50\\%\\_\\\\%'
     assert limit == 20
+
+
+@pytest.mark.asyncio
+async def test_stock_list_batch_upsert_normalizes_codes_and_skips_invalid(monkeypatch):
+    conn = AsyncMock()
+    monkeypatch.setattr(stock_list_repository, 'get_db_conn', lambda: _ctx(conn))
+
+    ok, count = await StockListRepository.batch_upsert([
+        {'code': ' 600000 ', 'name': ' PF Bank '},
+        {'code': '000001', 'name': 'Ping An'},
+        {'code': 'sh600000', 'name': 'PF Bank New'},
+        {'code': 'bad', 'name': 'Invalid'},
+        {'code': 'sh600001', 'name': '   '},
+    ])
+
+    assert (ok, count) == (True, 2)
+    rows = conn.executemany.await_args.args[1]
+    assert rows == [('sh600000', 'PF Bank New'), ('sz000001', 'Ping An')]
+
+    conn.reset_mock()
+    assert await StockListRepository.batch_upsert([{'code': 'bad', 'name': 'Invalid'}]) == (False, '没有有效的股票数据')
+    conn.executemany.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_stock_list_get_by_code_queries_variants(monkeypatch):
+    conn = AsyncMock()
+    conn.fetchrow.return_value = None
+    monkeypatch.setattr(stock_list_repository, 'get_db_conn', lambda: _ctx(conn))
+
+    assert await StockListRepository.get_by_code('600000') is None
+    _, variants, normalized = conn.fetchrow.await_args.args
+    assert variants == ['sh600000', '600000']
+    assert normalized == 'sh600000'
+
+
+def test_monitor_pe_validation_rejects_values_over_limit():
+    from repositories.monitor_repository import _validate_monitor_fields
+
+    with pytest.raises(ValueError, match='不超过 10000'):
+        _validate_monitor_fields('Test', '1d', 15, 10001)
+    with pytest.raises(ValueError, match='不超过 10000'):
+        _validate_monitor_fields('Test', None, None, 10001, require_all=False)
 
 
 def test_logger_builds_utf8_rotating_file_handler(monkeypatch, work_dir):

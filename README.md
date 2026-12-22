@@ -49,13 +49,15 @@ createdb -h localhost -p 5432 -U postgres tidewatch
 psql -h localhost -p 5432 -U postgres -d tidewatch -v ON_ERROR_STOP=1 -f sql/init_postgres.sql
 ```
 
-[初始化脚本](sql/init_postgres.sql)会创建表、索引、触发器和视图，并写入**示例持仓和监控股票**。已有数据库请先备份，不要重复导入示例数据。
+[初始化脚本](sql/init_postgres.sql)会创建表、索引、约束、外键和触发器，并写入**示例持仓和监控股票**。已有数据库请先备份，不要重复导入示例数据。
 
-如果数据库是按旧版脚本初始化的，请在备份后执行迁移脚本，将价格、市盈率等数值列升级为定点精度、日期列升级为 `DATE`，并清理未使用的旧表：
+如果数据库是按旧版脚本初始化的，请在备份后执行重构迁移脚本（无需再单独执行 001）：
 
 ```bash
-psql -h localhost -p 5432 -U postgres -d tidewatch -v ON_ERROR_STOP=1 -f sql/migrations/001_p1_precision_and_dates.sql
+psql -h localhost -p 5432 -U postgres -d tidewatch -v ON_ERROR_STOP=1 -f sql/migrations/002_schema_refactor.sql
 ```
+
+[002 迁移脚本](sql/migrations/002_schema_refactor.sql)已包含 001 的类型升级，会统一数值精度与 `DATE` 日期类型、规范化股票代码、补齐约束和外键、统一时间戳更新触发器，并删除旧视图与未使用的遗留表（`custom_portfolios`、`custom_portfolio_holdings`、`prompt_assets`、`xueqiu_cubes` 等）。升级记录会写入 `schema_migrations`，执行后内置 K 线更新与监控缓存可正常写入。请勿在新库上重复执行迁移脚本。
 
 ### 4. 启动服务
 

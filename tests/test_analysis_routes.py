@@ -44,7 +44,7 @@ class TestAnalysisRoutes:
 
     def test_create_analysis_report_success(self, client):
         payload = {'code': 'sh600000'}
-        result = {'id': 5, 'code': '600000', 'period': 'fundamental', 'financial_period_count': 12}
+        result = {'id': 5, 'code': 'sh600000', 'report_type': 'fundamental', 'financial_period_count': 12}
 
         with patch(f'{SERVICE_PATH}.generate_analysis', new_callable=AsyncMock) as mock_generate:
             mock_generate.return_value = result

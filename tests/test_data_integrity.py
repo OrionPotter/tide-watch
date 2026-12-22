@@ -294,6 +294,35 @@ class TestKlineServiceState:
         assert monitor_routes._monitor_cache['data'] is None
         assert monitor_routes._monitor_cache['timestamp'] is None
 
+    @pytest.mark.asyncio
+    async def test_batch_save_failure_marks_batch_failed(self):
+        frame = _daily_frame(1)
+        fetch_result = lambda code, force_update, latest_date: (True, code, frame)
+
+        with patch(
+            'services.kline_service.KlineRepository.get_latest_dates_batch',
+            new_callable=AsyncMock,
+        ) as mock_latest, patch.object(
+            KlineService, 'update_single_kline_async', new_callable=AsyncMock,
+        ) as mock_update, patch(
+            'services.kline_service.KlineRepository.save_all_batch',
+            new_callable=AsyncMock,
+        ) as mock_save, patch(
+            'services.kline_service.KlineRepository.record_update',
+            new_callable=AsyncMock,
+        ) as mock_log:
+            mock_latest.return_value = {}
+            mock_update.side_effect = fetch_result
+            mock_save.side_effect = RuntimeError('date type mismatch')
+
+            result = await KlineService._process_batch(['600000', '000001'], max_concurrent=2, force_update=False)
+
+        assert result.all_success is False
+        assert result.success_count == 0
+        assert result.succeeded_codes == []
+        assert result.total == 2
+        mock_log.assert_awaited_once_with(0, 2, 'failed')
+
 
 class FakeResponse:
     def __init__(self, body):
@@ -497,15 +526,17 @@ class TestFundamentalAnalysisHardening:
         assert '基本面分析' in model_args[0]
         assert '630.56亿' in model_args[2]
         kwargs = mock_create.await_args.kwargs
-        assert kwargs['code'] == '600900'
+        assert kwargs['code'] == 'sh600900'
         assert kwargs['stock_name'] == '长江电力'
-        assert kwargs['period'] == 'fundamental'
-        assert kwargs['kline_count'] == 1
+        assert kwargs['report_type'] == 'fundamental'
+        assert kwargs['financial_period_count'] == 1
         assert kwargs['model_name'] == 'test-model'
+        assert kwargs['input_payload']['code'] == 'sh600900'
         assert kwargs['input_payload']['valuation']['valuation_status'] == '高估'
         assert kwargs['input_payload']['dividend']['yield_pct'] == 2.8
         assert result['id'] == 42
-        assert result['period'] == 'fundamental'
+        assert result['code'] == 'sh600900'
+        assert result['report_type'] == 'fundamental'
         assert result['financial_period_count'] == 1
         assert result['latest_report_period'] == '2026-09-30'
 
@@ -524,10 +555,10 @@ class TestFundamentalAnalysisHardening:
     async def test_list_reports_only_reads_fundamental_reports(self):
         report = {
             'id': 1,
-            'code': '600900',
+            'code': 'sh600900',
             'stock_name': '长江电力',
-            'period': 'fundamental',
-            'kline_count': 12,
+            'report_type': 'fundamental',
+            'financial_period_count': 12,
             'model_name': 'test-model',
         }
         with patch(
@@ -537,12 +568,12 @@ class TestFundamentalAnalysisHardening:
         ) as mock_list:
             reports = await FundamentalAnalysisService.list_reports()
 
-        mock_list.assert_awaited_once_with(limit=50, period='fundamental')
+        mock_list.assert_awaited_once_with(limit=50, report_type='fundamental')
         assert reports[0]['financial_period_count'] == 12
 
     @pytest.mark.asyncio
     async def test_get_report_hides_legacy_price_action_reports(self):
-        legacy = {'id': 1, 'code': '600900', 'period': 'daily', 'kline_count': 60}
+        legacy = {'id': 1, 'code': 'sh600900', 'report_type': 'daily', 'financial_period_count': 60}
         with patch(
             'services.fundamental_analysis_service.AnalysisRepository.get_report',
             new_callable=AsyncMock,
@@ -552,10 +583,10 @@ class TestFundamentalAnalysisHardening:
 
         report = {
             'id': 2,
-            'code': '600900',
+            'code': 'sh600900',
             'stock_name': '长江电力',
-            'period': 'fundamental',
-            'kline_count': 12,
+            'report_type': 'fundamental',
+            'financial_period_count': 12,
             'input_payload': {'latest_report_period': '2026-09-30'},
         }
         with patch(

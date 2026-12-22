@@ -1,8 +1,23 @@
 from utils.db import DatabaseUnavailableError, get_db_conn
 from utils.logger import get_logger
+from utils.stock_code import normalize_stock_code, stock_code_variants, try_normalize_stock_code
 from datetime import datetime, timedelta
 
 logger = get_logger('stock_list_repository')
+
+
+def _normalize_stock_row(stock):
+    raw_code = str(stock.get('code') or '').strip()
+    if raw_code.isdigit() and len(raw_code) <= 6:
+        raw_code = raw_code.zfill(6)
+    try:
+        code = normalize_stock_code(raw_code)
+    except ValueError:
+        return None
+    name = str(stock.get('name') or '').strip()
+    if not name or len(name) > 100:
+        return None
+    return code, name
 
 
 class StockListRepository:
@@ -48,7 +63,11 @@ class StockListRepository:
         3. 排除本轮已尝试处理的股票
         """
         twelve_hours_ago = datetime.now() - timedelta(hours=12)
-        excluded = list(exclude_codes or [])
+        excluded = []
+        for code in exclude_codes or []:
+            normalized = try_normalize_stock_code(code)
+            if normalized:
+                excluded.append(normalized)
 
         logger.debug(f"SQL: 获取需要更新的股票，limit={limit}, 12小时前={twelve_hours_ago}")
 
@@ -101,23 +120,41 @@ class StockListRepository:
         if not codes:
             return
 
-        logger.info(f"SQL: 批量更新 {len(codes)} 只股票的 last_update 时间")
+        normalized_codes = []
+        for code in codes:
+            normalized = try_normalize_stock_code(code)
+            if normalized:
+                normalized_codes.append(normalized)
+        if not normalized_codes:
+            return
+
+        logger.info(f"SQL: 批量更新 {len(normalized_codes)} 只股票的 last_update 时间")
 
         async with get_db_conn() as conn:
             await conn.execute(
                 '''UPDATE stock_list
                    SET last_update = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
                    WHERE code = ANY($1)''',
-                codes
+                normalized_codes
             )
             logger.info(f"SQL: 批量更新成功")
 
     @staticmethod
     async def get_by_code(code):
         """根据代码获取股票"""
-        logger.debug("SQL: SELECT code, name, created_at, updated_at FROM stock_list WHERE code = $1")
+        variants = stock_code_variants(code)
+        normalized = variants[0] if variants else code
+        logger.debug("SQL: SELECT code, name, created_at, updated_at FROM stock_list WHERE code = ANY($1)")
         async with get_db_conn() as conn:
-            row = await conn.fetchrow('SELECT code, name, created_at, updated_at FROM stock_list WHERE code = $1', code)
+            row = await conn.fetchrow(
+                '''SELECT code, name, created_at, updated_at
+                   FROM stock_list
+                   WHERE code = ANY($1)
+                   ORDER BY CASE WHEN code = $2 THEN 0 ELSE 1 END
+                   LIMIT 1''',
+                variants,
+                normalized,
+            )
             if row:
                 logger.debug("SQL: 查询返回 1 条记录")
                 from models.stock_list import StockList
@@ -134,11 +171,16 @@ class StockListRepository:
     async def batch_upsert(stock_list):
         """批量插入或更新股票列表"""
         logger.info(f"SQL: 批量插入/更新股票列表，数据量: {len(stock_list)}")
+        by_code = {}
+        for stock in stock_list:
+            normalized = _normalize_stock_row(stock)
+            if normalized is not None:
+                by_code[normalized[0]] = normalized[1]
+        if not by_code:
+            return False, "没有有效的股票数据"
+        data = [(code, name) for code, name in by_code.items()]
         async with get_db_conn() as conn:
             try:
-                # 准备数据
-                data = [(stock['code'], stock['name']) for stock in stock_list]
-
                 # 使用 ON CONFLICT 实现插入或更新
                 await conn.executemany(
                     '''INSERT INTO stock_list (code, name)

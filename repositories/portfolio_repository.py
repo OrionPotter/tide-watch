@@ -24,8 +24,8 @@ def _validate_holding(code, name, cost_price, shares, *, require_all=True):
             raise ValueError('股票名称不能超过 100 个字符')
         if not isinstance(cost_price, (int, float)) or not math.isfinite(cost_price) or cost_price <= 0:
             raise ValueError('成本价必须大于 0')
-        if not isinstance(shares, int) or isinstance(shares, bool) or shares <= 0:
-            raise ValueError('持仓股数必须为正整数')
+        if not isinstance(shares, int) or isinstance(shares, bool) or shares <= 0 or shares > 1000000000000:
+            raise ValueError('持仓股数必须为正整数且不超过 1000000000000')
     else:
         if name is not None:
             if not cleaned_name:
@@ -34,8 +34,8 @@ def _validate_holding(code, name, cost_price, shares, *, require_all=True):
                 raise ValueError('股票名称不能超过 100 个字符')
         if cost_price is not None and (not isinstance(cost_price, (int, float)) or not math.isfinite(cost_price) or cost_price <= 0):
             raise ValueError('成本价必须大于 0')
-        if shares is not None and (not isinstance(shares, int) or isinstance(shares, bool) or shares <= 0):
-            raise ValueError('持仓股数必须为正整数')
+        if shares is not None and (not isinstance(shares, int) or isinstance(shares, bool) or shares <= 0 or shares > 1000000000000):
+            raise ValueError('持仓股数必须为正整数且不超过 1000000000000')
     return normalized_code, cleaned_name, cost_price, shares
 
 
@@ -82,18 +82,27 @@ class StockRepository:
         logger.info("SQL: 新增持仓股票 %s", normalized_code)
         async with get_db_conn() as conn:
             try:
-                await conn.execute(
-                    'INSERT INTO portfolio (code, name, cost_price, shares) VALUES ($1, $2, $3, $4)',
-                    normalized_code, name, cost_price, shares
-                )
+                async with conn.transaction():
+                    await conn.execute(
+                        '''INSERT INTO stock_list (code, name) VALUES ($1, $2)
+                           ON CONFLICT (code) DO NOTHING''',
+                        normalized_code, name
+                    )
+                    await conn.execute(
+                        'INSERT INTO portfolio (code, name, cost_price, shares) VALUES ($1, $2, $3, $4)',
+                        normalized_code, name, cost_price, shares
+                    )
                 logger.info("SQL: 插入成功")
                 return True, "添加成功"
             except DatabaseUnavailableError:
                 raise
             except Exception as e:
                 logger.error(f"SQL: 插入失败: {e}")
-                if 'unique' in str(e).lower() or 'duplicate' in str(e).lower():
+                text = str(e).lower()
+                if 'unique' in text or 'duplicate' in text:
                     return False, "股票代码已存在"
+                if 'foreign key' in text:
+                    return False, "股票代码未在股票列表中找到，请稍后重试"
                 return False, "添加持仓失败，请稍后重试"
 
     @staticmethod
