@@ -147,11 +147,11 @@
         }
 
         function actionBadge(label) {
-            if (label === '可分批') return badge(label, 'badge-success-soft');
-            if (label === '接近买点') return badge(label, 'badge-primary-soft');
-            if (label === '风险') return badge(label, 'badge-warning-soft');
-            if (label === '高估谨慎') return badge(label, 'badge-danger-soft');
-            return badge(label || '观察', 'badge-gray-soft');
+            if (label === '分批买入') return badge(label, 'badge-success-soft');
+            if (label === '关注') return badge(label, 'badge-primary-soft');
+            if (label === '观望') return badge(label, 'badge-warning-soft');
+            if (label === '回避') return badge(label, 'badge-danger-soft');
+            return badge(label || '持有', 'badge-gray-soft');
         }
 
         function trendBadge(label) {

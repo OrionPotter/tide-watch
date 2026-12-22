@@ -1,8 +1,32 @@
 from typing import Any
 
 
+class MonitorAction:
+    BUY = '分批买入'
+    WATCH = '关注'
+    HOLD = '持有'
+    WAIT = '观望'
+    AVOID = '回避'
+
+
 class MonitorScoringService:
     """监控股评分服务。"""
+
+    @staticmethod
+    def _determine_action(
+        valuation_status: str,
+        technical_status: str,
+        trend: str,
+        risk_level: str,
+        is_holding: bool,
+    ) -> str:
+        if risk_level == 'high':
+            return MonitorAction.AVOID
+        if valuation_status == '低估' and technical_status == '加仓' and trend != '空头':
+            return MonitorAction.BUY
+        if valuation_status != '高估' and trend != '空头':
+            return MonitorAction.HOLD if is_holding else MonitorAction.WATCH
+        return MonitorAction.WAIT
 
     @staticmethod
     def _price_gap_ratio(current_price: float | None, target_price: float | None) -> float:
@@ -67,17 +91,15 @@ class MonitorScoringService:
         elif trend == '空头' or valuation_status == '高估':
             risk_level = 'medium'
 
-        action_label = '观察'
-        if risk_level == 'high':
-            action_label = '风险'
-        elif valuation_status == '高估':
-            action_label = '高估谨慎'
-        elif valuation_status == '低估' and technical_status == '加仓':
-            action_label = '可分批'
-        elif technical_status == '加仓' or (valuation_status in {'低估', '正常'} and trend != '空头'):
-            action_label = '接近买点'
+        action_label = MonitorScoringService._determine_action(
+            valuation_status,
+            technical_status,
+            trend,
+            risk_level,
+            is_holding,
+        )
 
-        is_buy_candidate = action_label in {'接近买点', '可分批'}
+        is_buy_candidate = action_label in {MonitorAction.BUY, MonitorAction.WATCH}
         is_risk_stock = risk_level in {'medium', 'high'}
         is_focus = (score >= 60 and risk_level != 'high') or is_holding
 

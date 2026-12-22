@@ -16,7 +16,7 @@ class TestDashboardRoutes:
                 'is_risk_stock': False,
                 'is_holding': True,
                 'current_price': 1688.0,
-                'action_label': '可分批',
+                'action_label': '分批买入',
                 'risk_level': 'low',
                 'reason_tags': ['低估', '多头'],
             }

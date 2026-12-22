@@ -29,7 +29,7 @@
                 <div class="filter-chips" id="filter-chips">
                     <button class="chip-btn is-active" data-filter="all">全部</button>
                     <button class="chip-btn" data-filter="holding">持仓</button>
-                    <button class="chip-btn" data-filter="buy">接近买点</button>
+                    <button class="chip-btn" data-filter="buy">买入机会</button>
                     <button class="chip-btn" data-filter="risk">风险</button>
                 </div>
                 <div class="toolbar-summary" id="summary-text">正在加载监控数据...</div>
@@ -91,18 +91,18 @@
         }
 
         function actionBadge(label) {
-            if (label === '可分批') return badge(label, 'badge-success-soft');
-            if (label === '接近买点') return badge(label, 'badge-primary-soft');
-            if (label === '风险') return badge(label, 'badge-warning-soft');
-            if (label === '高估谨慎') return badge(label, 'badge-danger-soft');
-            return badge(label || '观察', 'badge-gray-soft');
+            if (label === '分批买入') return badge(label, 'badge-success-soft');
+            if (label === '关注') return badge(label, 'badge-primary-soft');
+            if (label === '观望') return badge(label, 'badge-warning-soft');
+            if (label === '回避') return badge(label, 'badge-danger-soft');
+            return badge(label || '持有', 'badge-gray-soft');
         }
 
         function filterRows(items) {
             if (activeFilter === 'all') return items;
             if (activeFilter === 'holding') return items.filter(item => item.is_holding);
-            if (activeFilter === 'buy') return items.filter(item => ['可分批', '接近买点'].includes(item.action_label));
-            if (activeFilter === 'risk') return items.filter(item => ['high', 'medium'].includes(item.risk_level) || item.action_label === '风险');
+            if (activeFilter === 'buy') return items.filter(item => item.is_buy_candidate);
+            if (activeFilter === 'risk') return items.filter(item => item.is_risk_stock);
             return items;
         }
 
