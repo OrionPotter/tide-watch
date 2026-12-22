@@ -42,6 +42,7 @@
                     <thead>
                         <tr>
                             <th>股票</th>
+                            <th class="text-center">周期</th>
                             <th class="text-end">现价</th>
                             <th class="text-end">合理区间</th>
                             <th class="text-center">估值</th>
@@ -51,7 +52,7 @@
                             <th class="text-end">评分</th>
                         </tr>
                     </thead>
-                    <tbody id="monitor-body"><tr><td colspan="8" class="empty-state">正在加载数据...</td></tr></tbody>
+                    <tbody id="monitor-body"><tr><td colspan="9" class="empty-state">正在加载数据...</td></tr></tbody>
                 </table>
             </div>
         </section>
@@ -67,8 +68,14 @@
             return num.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         }
 
+        const timeframeMap = { '1d': '日线', '2d': '2日线', '3d': '3日线' };
+
         function badge(text, tone) {
             return `<span class="badge-soft ${tone}">${escapeHtml(text)}</span>`;
+        }
+
+        function timeframeBadge(timeframe) {
+            return badge(timeframeMap[timeframe] || timeframe || '-', 'badge-primary-soft');
         }
 
         function valuationBadge(label) {
@@ -107,12 +114,13 @@
             const tbody = document.getElementById('monitor-body');
             const items = filterRows(allRows);
             if (!items.length) {
-                tbody.innerHTML = '<tr><td colspan="8" class="empty-state">当前筛选条件下暂无数据</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="9" class="empty-state">当前筛选条件下暂无数据</td></tr>';
                 return;
             }
             tbody.innerHTML = items.map(item => `
                 <tr>
                     <td><strong>${escapeHtml(item.name)}</strong><div class="text-muted small">${escapeHtml(item.code)}</div></td>
+                    <td class="text-center">${timeframeBadge(item.timeframe)}</td>
                     <td class="text-end mono">${formatMoney(item.current_price)}</td>
                     <td class="text-end mono">${formatMoney(item.reasonable_price_min)} - ${formatMoney(item.reasonable_price_max)}</td>
                     <td class="text-center">${valuationBadge(item.valuation_status)}</td>
@@ -159,7 +167,7 @@
                     stamp.textContent = '同步失败，稍后自动重试';
                 } else {
                     stamp.textContent = '同步失败';
-                    document.getElementById('monitor-body').innerHTML = '<tr><td colspan="8" class="empty-state text-danger">监控数据加载失败，稍后会自动重试</td></tr>';
+                    document.getElementById('monitor-body').innerHTML = '<tr><td colspan="9" class="empty-state text-danger">监控数据加载失败，稍后会自动重试</td></tr>';
                 }
             } finally {
                 isLoading = false;

@@ -52,6 +52,15 @@ def test_pages_remove_manual_refresh_and_poll_fresh_data():
     assert '/api/monitor/update-kline' not in monitor_html
 
 
+def test_monitor_page_displays_timeframe():
+    monitor_html = (ROOT / 'templates' / 'monitor.html').read_text(encoding='utf-8')
+
+    assert '<th class="text-center">周期</th>' in monitor_html
+    assert "const timeframeMap = { '1d': '日线', '2d': '2日线', '3d': '3日线' };" in monitor_html
+    assert 'timeframeBadge(item.timeframe)' in monitor_html
+    assert 'colspan="9"' in monitor_html
+
+
 def test_monitor_refresh_bypasses_route_cache(client):
     with patch(
         'services.monitor_service.MonitorService.get_enriched_monitor_data',
