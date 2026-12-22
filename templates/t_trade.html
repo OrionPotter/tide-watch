@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>做T助手 · Tidewatch</title>
+    <link href="/static/vendor/bootstrap.min.css" rel="stylesheet">
+    <link href="/static/styles.css" rel="stylesheet">
+    <link href="/static/t-trade.css" rel="stylesheet">
+    <link href="/static/navigation.css" rel="stylesheet">
+</head>
+<body class="tide-page">
+{% set active = "/t-trade" %}
+{% include "_navigation.html" %}
+<div class="app-shell">
+    <section class="hero">
+        <div class="hero-head">
+            <div class="hero-title">
+                <h1>做T助手</h1>
+                <p>只做正T：低吸高抛。基于持仓股分时 K 线，用 EMA8/EMA13 快隧道与 EMA144/EMA166 长隧道识别低吸、高抛与前期低点回踩参考。</p>
+            </div>
+            <div class="hero-actions">
+                <span class="last-update" id="update-time">等待同步</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="metrics-grid" aria-label="做T概览">
+        <div class="metric-card">
+            <div class="metric-label">当前持仓</div>
+            <div class="metric-value" id="summary-total">-</div>
+            <div class="metric-sub">仅分析当前持仓股票</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">低吸机会</div>
+            <div class="metric-value" id="summary-buy" style="color:#15803d">-</div>
+            <div class="metric-sub">回踩快隧道或前低企稳</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">高抛关注</div>
+            <div class="metric-value" id="summary-sell" style="color:#b45309">-</div>
+            <div class="metric-sub">接近或进入长隧道阻力区</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">观察中</div>
+            <div class="metric-value" id="summary-watch" style="color:#475569">-</div>
+            <div class="metric-sub">等待价格回到参考区间</div>
+        </div>
+    </section>
+
+    <section class="surface section">
+        <div class="section-title">
+            <div>
+                <h3>持仓做T雷达</h3>
+                <p>按 5 分钟周期扫描，低吸机会优先排序；点击卡片查看分时隧道图。</p>
+            </div>
+            <span class="last-update" style="color:#52647c" id="radar-hint">每 30 秒自动同步</span>
+        </div>
+        <div class="tt-radar-grid" id="radar-grid">
+            <div class="empty-state">正在加载持仓与分时数据...</div>
+        </div>
+    </section>
+
+    <div class="tt-layout" id="tt-workspace">
+        <section class="surface section tt-chart-section">
+            <div class="section-title tt-chart-head">
+                <div>
+                    <h3 id="chart-title">分时隧道图</h3>
+                    <p id="chart-subtitle">选择持仓股票查看 5/15/30/60 分钟 K 线与双隧道</p>
+                </div>
+                <div class="tf-tabs" id="tf-tabs" role="tablist" aria-label="分时周期">
+                    <button type="button" class="tf-tab is-active" data-tf="5m" role="tab" aria-selected="true">5分钟</button>
+                    <button type="button" class="tf-tab" data-tf="15m" role="tab" aria-selected="false">15分钟</button>
+                    <button type="button" class="tf-tab" data-tf="30m" role="tab" aria-selected="false">30分钟</button>
+                    <button type="button" class="tf-tab" data-tf="1h" role="tab" aria-selected="false">1小时</button>
+                </div>
+            </div>
+            <div class="tt-chart-wrap">
+                <canvas id="tt-chart" aria-label="分时 K 线与 EMA 隧道图"></canvas>
+                <div class="tt-chart-state" id="chart-state">正在加载持仓与分时数据...</div>
+                <div class="tt-tooltip" id="tt-tooltip" hidden></div>
+            </div>
+            <div class="tt-legend" aria-label="图例">
+                <span><i class="lg-dot lg-fast"></i>快隧道 EMA8 / EMA13</span>
+                <span><i class="lg-dot lg-long"></i>长隧道 EMA144 / EMA166</span>
+                <span><i class="lg-line lg-prev"></i>前期低点</span>
+                <span><i class="lg-line lg-price"></i>现价</span>
+                <span><i class="lg-dot lg-candle-up"></i>阳线</span>
+                <span><i class="lg-dot lg-candle-down"></i>阴线</span>
+            </div>
+            <div class="tt-chart-foot" id="chart-foot">数据来源：腾讯分时 K 线 · 页面每 30 秒自动同步</div>
+        </section>
+
+        <aside class="tt-side">
+            <section class="surface section tt-side-card" id="detail-card">
+                <div class="section-title">
+                    <div>
+                        <h3 id="detail-name">个股详情</h3>
+                        <p id="detail-meta">等待选择持仓股票</p>
+                    </div>
+                    <span id="detail-action-badge"></span>
+                </div>
+                <div class="tt-overall" id="overall-box">
+                    <div class="tt-overall-label">综合判断</div>
+                    <div class="tt-overall-main" id="overall-main">-</div>
+                    <div class="tt-overall-note" id="overall-note">正在加载数据...</div>
+                </div>
+                <div class="tt-zones" id="plan-zones"></div>
+                <div class="tt-plan-block">
+                    <div class="tt-block-title">正T操作思路</div>
+                    <ol class="tt-steps" id="plan-steps"><li>正在加载...</li></ol>
+                </div>
+            </section>
+
+            <section class="surface section tt-side-card">
+                <div class="section-title">
+                    <div>
+                        <h3 style="font-size:19px">多周期矩阵</h3>
+                        <p>不同周期隧道给出不同支撑与阻力参考，点击切换。</p>
+                    </div>
+                </div>
+                <div class="tt-matrix" id="tf-matrix">
+                    <div class="empty-state" style="padding:18px">正在加载...</div>
+                </div>
+                <div class="tt-disclaimer">只做正T（先低吸、后高抛），不做反T。以上为技术指标参考，不构成投资建议。</div>
+            </section>
+        </aside>
+    </div>
+</div>
+
+<script src="/static/ui.js"></script>
+<script>
+(() => {
+    const REFRESH_MS = 30000;
+    const state = {
+        overview: null,
+        selectedCode: null,
+        timeframe: '5m',
+        detail: null,
+        detailSeq: 0,
+        overviewSeq: 0,
+        overviewLoading: false,
+        lastSync: 0,
+        hoverIndex: null,
+        chartGeom: null
+    };
+
+    const $ = id => document.getElementById(id);
+    const badgeClass = tone => `badge-${['success', 'danger', 'warning', 'primary', 'cyan', 'gray'].includes(tone) ? tone : 'gray'}-soft`;
+    const pctClass = value => value > 0 ? 'status-positive' : (value < 0 ? 'status-negative' : 'status-neutral');
+    const fmt = (value, digits = 2) => (value === null || value === undefined || Number.isNaN(Number(value))) ? '-' : Number(value).toFixed(digits);
+    const fmtPct = value => (value === null || value === undefined || Number.isNaN(Number(value))) ? '-' : `${Number(value) > 0 ? '+' : ''}${Number(value).toFixed(2)}%`;
+    const fmtPrice = value => (value === null || value === undefined || Number.isNaN(Number(value))) ? '-' : Number(value).toFixed(2);
+    const nowTime = () => new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    const badge = (text, tone) => `<span class="badge-soft ${badgeClass(tone)}">${escapeHtml(text || '-')}</span>`;
+
+    function tfLabel(tf) {
+        return { '5m': '5分钟', '15m': '15分钟', '30m': '30分钟', '1h': '1小时' }[tf] || tf;
+    }
+
+    function renderSummary(summary) {
+        $('summary-total').textContent = summary ? summary.total : '-';
+        $('summary-buy').textContent = summary ? summary.buy_count : '-';
+        $('summary-sell').textContent = summary ? summary.sell_count : '-';
+        $('summary-watch').textContent = summary ? summary.watch_count : '-';
+    }
+
+    function radarCardHtml(item) {
+        const signal = item.signal || {};
+        const selected = item.code === state.selectedCode ? ' is-selected' : '';
+        const change = `<span class="${pctClass(item.change_pct)}">${fmtPct(item.change_pct)}</span>`;
+        const profit = item.profit_pct === null || item.profit_pct === undefined ? '-' : fmtPct(item.profit_pct);
+        const levels = [];
+        if (item.fast_tunnel) levels.push(`<span>快隧道 ${fmtPrice(item.fast_tunnel.low)}–${fmtPrice(item.fast_tunnel.high)}</span>`);
+        if (item.long_relation) levels.push(`<span>${escapeHtml(item.long_relation.label)}</span>`);
+        if (item.previous_low) levels.push(`<span>前低 ${fmtPrice(item.previous_low.price)} · ${escapeHtml(item.previous_low.retest_label)}</span>`);
+        const unavailable = item.data_available === false ? '<div class="tt-card-warn">分时行情暂不可用，稍后自动重试</div>' : '';
+        return `
+            <button type="button" class="tt-radar-card${selected}" data-code="${escapeHtml(item.code)}" aria-pressed="${selected ? 'true' : 'false'}">
+                <div class="tt-card-top">
+                    <div>
+                        <div class="tt-card-name">${escapeHtml(item.name)}</div>
+                        <div class="tt-code">${escapeHtml(item.code)}</div>
+                    </div>
+                    ${badge(signal.action_label || '等待观察', signal.tone)}
+                </div>
+                <div class="tt-card-price-row">
+                    <span class="tt-card-price">¥${fmtPrice(item.current_price)}</span>
+                    ${change}
+                </div>
+                <div class="tt-card-meta">成本 ${fmtPrice(item.cost_price)} · 盈亏 <span class="${pctClass(item.profit_pct)}">${profit}</span></div>
+                <div class="tt-card-signal">
+                    <span class="tt-signal-label">${escapeHtml(signal.label || '等待观察')}</span>
+                    <span class="tt-score">评分 ${signal.score ?? '-'}</span>
+                </div>
+                ${levels.length ? `<div class="tt-card-levels">${levels.join('')}</div>` : ''}
+                ${unavailable}
+                <div class="tt-card-cta">查看 ${escapeHtml(item.timeframe_label || '5分钟')} 分时图 →</div>
+            </button>`;
+    }
+
+    function renderRadar(data) {
+        const holdings = data.holdings || [];
+        const grid = $('radar-grid');
+        if (!holdings.length) {
+            grid.innerHTML = '<div class="empty-state">暂无持仓股票。请先在「数据管理」中添加持仓后，再来查看做T参考。</div>';
+            $('tt-workspace').hidden = true;
+            return;
+        }
+        $('tt-workspace').hidden = false;
+        grid.innerHTML = holdings.map(radarCardHtml).join('');
+        $('radar-hint').textContent = `每 30 秒自动同步 · 共 ${holdings.length} 只持仓`;
+    }
+
+    function syncSelection() {
+        document.querySelectorAll('.tt-radar-card').forEach(card => {
+            const active = card.dataset.code === state.selectedCode;
+            card.classList.toggle('is-selected', active);
+            card.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    function syncTabs() {
+        document.querySelectorAll('.tf-tab').forEach(tab => {
+            const active = tab.dataset.tf === state.timeframe;
+            tab.classList.toggle('is-active', active);
+            tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+    }
+
+    function setChartState(message) {
+        const node = $('chart-state');
+        if (message) {
+            node.textContent = message;
+            node.hidden = false;
+        } else {
+            node.hidden = true;
+        }
+    }
+
+    function showWorkspaceLoading(message) {
+        setChartState(message);
+        $('tt-tooltip').hidden = true;
+        state.chartGeom = null;
+        const canvas = $('tt-chart');
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function overallHtml(overall, timeframeLabel) {
+        return `${badge(overall.action_label, overall.tone)} <span class="tt-overall-tf">${escapeHtml(overall.timeframe_label || timeframeLabel || '')} · ${escapeHtml(overall.signal_label || '')} · 评分 ${overall.score ?? '-'}</span>`;
+    }
+
+    function renderDetail(detail) {
+        const analysis = detail.analysis;
+        const holding = detail.holding;
+        const overall = detail.overall;
+        state.detail = detail;
+        syncTabs();
+
+        $('chart-title').textContent = `${holding.name} · ${detail.timeframe_label}隧道图`;
+        $('chart-subtitle').textContent = `${holding.code} · 现价 ${fmtPrice(analysis.price)}（${fmtPct(analysis.change_pct)}）· 最新K线 ${analysis.latest_bar_time || '-'}`;
+        $('chart-foot').textContent = `数据来源：腾讯分时 K 线 · 数据时间 ${detail.data_time || '-'} · 页面每 30 秒自动同步`;
+
+        $('detail-name').innerHTML = `${escapeHtml(holding.name)} <span class="tt-code" style="font-weight:600">${escapeHtml(holding.code)}</span>`;
+        $('detail-meta').innerHTML = `现价 ${fmtPrice(analysis.price)} <span class="${pctClass(analysis.change_pct)}">${fmtPct(analysis.change_pct)}</span> · 成本 ${fmtPrice(holding.cost_price)} · 盈亏 <span class="${pctClass(holding.profit_pct)}">${fmtPct(holding.profit_pct)}</span>`;
+        $('detail-action-badge').innerHTML = badge(overall.action_label, overall.tone);
+        $('overall-main').innerHTML = overallHtml(overall, detail.timeframe_label);
+        $('overall-note').textContent = overall.note || '';
+
+        const zones = [];
+        zones.push(`
+            <div class="tt-zone tt-zone-buy">
+                <div class="tt-zone-label">低吸参考 · 快隧道</div>
+                <div class="tt-zone-value">${fmtPrice(detail.plan.buy_zone.low)} – ${fmtPrice(detail.plan.buy_zone.high)}</div>
+                <div class="tt-zone-sub">EMA8 / EMA13 区间，回踩不破可作为正T低吸参考</div>
+            </div>`);
+        const relationTone = analysis.long_relation.code === 'resistance' ? 'warning' : (analysis.long_relation.code === 'support' ? 'primary' : 'gray');
+        zones.push(`
+            <div class="tt-zone tt-zone-sell">
+                <div class="tt-zone-label">高抛参考 · 长隧道 ${badge(analysis.long_relation.label, relationTone)}</div>
+                <div class="tt-zone-value">${fmtPrice(detail.plan.sell_zone.low)} – ${fmtPrice(detail.plan.sell_zone.high)}</div>
+                <div class="tt-zone-sub">EMA144 / EMA166 区间；位于现价上方时作为阻力与高抛参考${analysis.has_long_tunnel ? '' : '（当前样本不足 166 根）'}</div>
+            </div>`);
+        const prev = detail.plan.previous_low;
+        if (prev) {
+            zones.push(`
+                <div class="tt-zone tt-zone-low">
+                    <div class="tt-zone-label">前期低点 ${badge(prev.retest_label, prev.retest_tone)}</div>
+                    <div class="tt-zone-value">${fmtPrice(prev.price)}</div>
+                    <div class="tt-zone-sub">${escapeHtml(prev.time)} · 距现价 ${fmtPct(prev.distance_pct)}，观察回踩企稳确认</div>
+                </div>`);
+        } else {
+            zones.push(`
+                <div class="tt-zone tt-zone-low">
+                    <div class="tt-zone-label">前期低点</div>
+                    <div class="tt-zone-value">暂无</div>
+                    <div class="tt-zone-sub">当前周期未识别到有效的前低结构</div>
+                </div>`);
+        }
+        $('plan-zones').innerHTML = zones.join('');
+        $('plan-steps').innerHTML = (detail.plan.steps || []).map(step => `<li>${escapeHtml(step)}</li>`).join('');
+
+        const relationShort = { support: '支撑', resistance: '阻力', in_zone: '区间内' };
+        $('tf-matrix').innerHTML = (detail.timeframes || []).map(item => {
+            const active = item.timeframe === state.timeframe ? ' is-active' : '';
+            if (!item.available) {
+                return `
+                    <button type="button" class="tt-matrix-row${active}" data-tf="${escapeHtml(item.timeframe)}">
+                        <span class="tt-matrix-tf">${escapeHtml(item.timeframe_label)}</span>
+                        <span class="tt-matrix-mid">${badge('数据暂缺', 'gray')}</span>
+                        <span class="tt-matrix-long">-</span>
+                    </button>`;
+            }
+            const relation = item.long_relation ? (relationShort[item.long_relation.code] || item.long_relation.code) : '-';
+            return `
+                <button type="button" class="tt-matrix-row${active}" data-tf="${escapeHtml(item.timeframe)}">
+                    <span class="tt-matrix-tf">${escapeHtml(item.timeframe_label)}</span>
+                    <span class="tt-matrix-mid">${badge(item.signal.label, item.signal.tone)}</span>
+                    <span class="tt-matrix-long">长隧道 ${fmtPrice(item.long_tunnel.low)}–${fmtPrice(item.long_tunnel.high)} · ${escapeHtml(relation)}</span>
+                </button>`;
+        }).join('');
+
+        if (detail.errors && detail.errors.length) {
+            $('chart-foot').textContent += ` · 部分周期暂不可用：${detail.errors.map(e => tfLabel(e.timeframe)).join('、')}`;
+        }
+        setChartState('');
+        drawChart();
+    }
+
+    function renderDetailError(message) {
+        showWorkspaceLoading(message);
+        $('detail-action-badge').innerHTML = badge('等待观察', 'gray');
+        $('overall-main').textContent = '数据暂不可用';
+        $('overall-note').textContent = message;
+        $('plan-zones').innerHTML = '';
+        $('plan-steps').innerHTML = `<li>${escapeHtml(message)}</li>`;
+    }
+
+    async function loadDetail(code, timeframe, { silent = false } = {}) {
+        const seq = ++state.detailSeq;
+        if (!silent) {
+            showWorkspaceLoading(`正在加载 ${tfLabel(timeframe)} 分时图...`);
+        }
+        try {
+            const params = new URLSearchParams({ code, timeframe });
+            const response = await fetch(`/api/t-trade/detail?${params.toString()}`, { cache: 'no-store' });
+            const payload = await response.json().catch(() => ({}));
+            if (seq !== state.detailSeq) return;
+            if (!response.ok) throw new Error(payload.detail || payload.message || '分时行情暂时不可用');
+            renderDetail(payload.data);
+        } catch (error) {
+            if (seq !== state.detailSeq) return;
+            if (silent && state.detail && state.detail.holding.code === code) {
+                $('update-time').textContent = `同步失败，将自动重试 · ${nowTime()}`;
+                return;
+            }
+            renderDetailError(error.message || '分时行情暂时不可用');
+        }
+    }
+
+    function selectStock(code) {
+        if (!code) return;
+        if (state.selectedCode === code && state.detail && state.detail.holding.code === code && !state.overviewLoading) {
+            return;
+        }
+        state.selectedCode = code;
+        syncSelection();
+        loadDetail(code, state.timeframe, { silent: false });
+    }
+
+    function selectTimeframe(tf) {
+        if (!tf) return;
+        if (tf === state.timeframe && state.detail && state.detail.timeframe === tf) return;
+        state.timeframe = tf;
+        syncTabs();
+        if (state.selectedCode) {
+            loadDetail(state.selectedCode, tf, { silent: false });
+        }
+    }
+
+    async function loadOverview({ silent = false } = {}) {
+        if (state.overviewLoading) return;
+        state.overviewLoading = true;
+        const seq = ++state.overviewSeq;
+        try {
+            const response = await fetch('/api/t-trade/overview', { cache: 'no-store' });
+            const payload = await response.json().catch(() => ({}));
+            if (seq !== state.overviewSeq) return;
+            if (!response.ok) throw new Error(payload.detail || payload.message || '做T数据暂不可用');
+            const data = payload.data;
+            state.overview = data;
+            state.lastSync = Date.now();
+            $('update-time').textContent = `自动同步 · ${nowTime()}`;
+            renderSummary(data.summary);
+            const holdings = data.holdings || [];
+            if (!holdings.some(item => item.code === state.selectedCode)) {
+                state.selectedCode = holdings.length ? holdings[0].code : null;
+                state.detail = null;
+            }
+            renderRadar(data);
+            if (!holdings.length) {
+                $('radar-hint').textContent = '等待添加持仓';
+                return;
+            }
+            if (state.selectedCode) {
+                syncSelection();
+                await loadDetail(state.selectedCode, state.timeframe, { silent: true });
+            }
+        } catch (error) {
+            if (seq !== state.overviewSeq) return;
+            if (!state.overview) {
+                $('radar-grid').innerHTML = `<div class="empty-state">加载失败：${escapeHtml(error.message || '做T数据暂不可用')}，页面将自动重试。</div>`;
+                $('update-time').textContent = '同步失败 · 自动重试中';
+                showWorkspaceLoading('做T数据暂不可用，正在自动重试...');
+            } else {
+                $('update-time').textContent = `同步失败，将自动重试 · ${nowTime()}`;
+            }
+        } finally {
+            state.overviewLoading = false;
+        }
+    }
+
+    // ----- Chart rendering -----
+    function niceNumber(value) {
+        if (value >= 100000000) return `${(value / 100000000).toFixed(2)}亿`;
+        if (value >= 10000) return `${(value / 10000).toFixed(2)}万`;
+        return String(Math.round(value));
+    }
+
+    function drawChart() {
+        const detail = state.detail;
+        const canvas = $('tt-chart');
+        const wrap = canvas.parentElement;
+        if (!detail || !detail.analysis) return;
+        const bars = detail.analysis.chart_bars || [];
+        if (!bars.length) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        const cssW = Math.max(280, wrap.clientWidth);
+        const cssH = wrap.clientHeight || 420;
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+        canvas.style.width = `${cssW}px`;
+        canvas.style.height = `${cssH}px`;
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        const pad = { top: 18, right: 66, bottom: 30, left: 10 };
+        const plotW = Math.max(10, cssW - pad.left - pad.right);
+        const plotH = Math.max(10, cssH - pad.top - pad.bottom);
+        const n = bars.length;
+
+        let min = Infinity;
+        let max = -Infinity;
+        bars.forEach(bar => {
+            [bar.low, bar.high, bar.ema8, bar.ema13, bar.ema144, bar.ema166].forEach(v => {
+                if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+                    min = Math.min(min, Number(v));
+                    max = Math.max(max, Number(v));
+                }
+            });
+        });
+        if (detail.analysis.previous_low) {
+            const prev = Number(detail.analysis.previous_low.price);
+            if (Number.isFinite(prev) && prev >= min * 0.96 && prev <= max * 1.04) {
+                min = Math.min(min, prev);
+                max = Math.max(max, prev);
+            }
+        }
+        const priceLine = Number(detail.analysis.price);
+        if (Number.isFinite(priceLine) && priceLine > 0) {
+            if (priceLine < min * 0.94 || priceLine > max * 1.06) {
+                // keep tunnel and candle range; price label still shown near edge
+            } else {
+                min = Math.min(min, priceLine);
+                max = Math.max(max, priceLine);
+            }
+        }
+        const span = max - min || 1;
+        min -= span * 0.06;
+        max += span * 0.06;
+
+        const xFor = index => pad.left + (index + 0.5) * plotW / n;
+        const yFor = value => pad.top + (max - value) / (max - min) * plotH;
+        state.chartGeom = { left: pad.left, plotW, plotH, top: pad.top, n, bars, xFor, yFor, cssW, cssH };
+
+        // grid + y labels
+        ctx.font = '11px Inter, "Microsoft YaHei", sans-serif';
+        ctx.lineWidth = 1;
+        const gridLines = 4;
+        for (let i = 0; i <= gridLines; i++) {
+            const value = max - (max - min) * i / gridLines;
+            const y = yFor(value);
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.07)';
+            ctx.beginPath();
+            ctx.moveTo(pad.left, y);
+            ctx.lineTo(pad.left + plotW, y);
+            ctx.stroke();
+            ctx.fillStyle = '#64748b';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(value.toFixed(2), pad.left + plotW + 8, y);
+        }
+
+        // x labels
+        const labelCount = Math.min(6, n);
+        ctx.fillStyle = '#64748b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        for (let i = 0; i < labelCount; i++) {
+            const index = labelCount === 1 ? 0 : Math.round(i * (n - 1) / (labelCount - 1));
+            const label = String(bars[index].time || '').slice(5, 16);
+            const x = Math.min(pad.left + plotW - 30, Math.max(34, xFor(index)));
+            ctx.fillText(label, x, pad.top + plotH + 9);
+        }
+
+        const drawBand = (lowKey, highKey, fill, strokeA, strokeB) => {
+            const topPoints = [];
+            const bottomPoints = [];
+            bars.forEach((bar, index) => {
+                const a = Number(bar[highKey]);
+                const b = Number(bar[lowKey]);
+                if (!Number.isFinite(a) || !Number.isFinite(b)) return;
+                const high = Math.max(a, b);
+                const low = Math.min(a, b);
+                topPoints.push([xFor(index), yFor(high)]);
+                bottomPoints.push([xFor(index), yFor(low)]);
+            });
+            if (topPoints.length < 2) return;
+            ctx.beginPath();
+            topPoints.forEach((point, i) => i === 0 ? ctx.moveTo(point[0], point[1]) : ctx.lineTo(point[0], point[1]));
+            for (let i = bottomPoints.length - 1; i >= 0; i--) {
+                ctx.lineTo(bottomPoints[i][0], bottomPoints[i][1]);
+            }
+            ctx.closePath();
+            ctx.fillStyle = fill;
+            ctx.fill();
+
+            const drawLine = (key, color) => {
+                ctx.beginPath();
+                let started = false;
+                bars.forEach((bar, index) => {
+                    const value = Number(bar[key]);
+                    if (!Number.isFinite(value)) return;
+                    const x = xFor(index);
+                    const y = yFor(value);
+                    if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+                });
+                if (!started) return;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1.4;
+                ctx.stroke();
+            };
+            drawLine(lowKey, strokeA);
+            drawLine(highKey, strokeB);
+        };
+
+        drawBand('ema13', 'ema8', 'rgba(245, 158, 11, 0.15)', '#f59e0b', '#fb923c');
+        drawBand('ema166', 'ema144', 'rgba(59, 130, 246, 0.12)', '#3b82f6', '#6366f1');
+
+        // candles
+        const barW = plotW / n;
+        const candleW = Math.max(2, Math.min(9, barW * 0.62));
+        bars.forEach((bar, index) => {
+            const x = xFor(index);
+            const up = Number(bar.close) >= Number(bar.open);
+            const color = up ? '#dc2626' : '#16a34a';
+            const yHigh = yFor(Number(bar.high));
+            const yLow = yFor(Number(bar.low));
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x, yHigh);
+            ctx.lineTo(x, yLow);
+            ctx.stroke();
+            const yOpen = yFor(Number(bar.open));
+            const yClose = yFor(Number(bar.close));
+            const top = Math.min(yOpen, yClose);
+            const height = Math.max(1, Math.abs(yOpen - yClose));
+            ctx.fillRect(x - candleW / 2, top, candleW, height);
+        });
+
+        // previous low line
+        const prev = detail.analysis.previous_low;
+        if (prev) {
+            const y = yFor(Number(prev.price));
+            if (y >= pad.top - 5 && y <= pad.top + plotH + 5) {
+                ctx.save();
+                ctx.setLineDash([5, 4]);
+                ctx.strokeStyle = '#7c3aed';
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(pad.left, y);
+                ctx.lineTo(pad.left + plotW, y);
+                ctx.stroke();
+                ctx.restore();
+                ctx.fillStyle = '#7c3aed';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'bottom';
+                ctx.font = '11px Inter, "Microsoft YaHei", sans-serif';
+                ctx.fillText(`前低 ${fmtPrice(prev.price)}`, pad.left + plotW - 4, Math.max(pad.top + 12, y - 3));
+            }
+        }
+
+        // current price line
+        if (Number.isFinite(priceLine) && priceLine > 0) {
+            const clamped = Math.min(max, Math.max(min, priceLine));
+            const y = yFor(clamped);
+            ctx.save();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(pad.left, y);
+            ctx.lineTo(pad.left + plotW, y);
+            ctx.stroke();
+            ctx.restore();
+            const label = priceLine.toFixed(2);
+            ctx.font = '700 11px Inter, "Microsoft YaHei", sans-serif';
+            const labelW = ctx.measureText(label).width + 12;
+            const labelX = pad.left + plotW + 3;
+            const labelY = Math.min(pad.top + plotH - 8, Math.max(pad.top + 8, y));
+            ctx.fillStyle = '#10203a';
+            roundRect(ctx, labelX, labelY - 9, Math.min(labelW, pad.right - 6), 18, 5);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, labelX + 5, labelY + 0.5);
+        }
+
+        // timeframe watermark
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.04)';
+        ctx.font = '700 28px Inter, "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(`${detail.timeframe_label} · 正T`, pad.left + 8, pad.top + 6);
+
+        // hover crosshair
+        if (state.hoverIndex !== null && state.hoverIndex >= 0 && state.hoverIndex < n) {
+            const index = state.hoverIndex;
+            const x = xFor(index);
+            ctx.save();
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.32)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(x, pad.top);
+            ctx.lineTo(x, pad.top + plotH);
+            ctx.stroke();
+            ctx.restore();
+            const bar = bars[index];
+            const y = yFor(Number(bar.close));
+            ctx.fillStyle = '#4f46e5';
+            ctx.beginPath();
+            ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+        const radius = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + w, y, x + w, y + h, radius);
+        ctx.arcTo(x + w, y + h, x, y + h, radius);
+        ctx.arcTo(x, y + h, x, y, radius);
+        ctx.arcTo(x, y, x + w, y, radius);
+        ctx.closePath();
+    }
+
+    function updateTooltip(event) {
+        const geom = state.chartGeom;
+        const tooltip = $('tt-tooltip');
+        if (!geom) return;
+        const canvas = $('tt-chart');
+        const rect = canvas.getBoundingClientRect();
+        const px = event.clientX - rect.left;
+        const py = event.clientY - rect.top;
+        if (px < geom.left || px > geom.left + geom.plotW || py < geom.top || py > geom.top + geom.plotH) {
+            state.hoverIndex = null;
+            tooltip.hidden = true;
+            drawChart();
+            return;
+        }
+        const index = Math.min(geom.n - 1, Math.max(0, Math.floor((px - geom.left) / geom.plotW * geom.n)));
+        if (state.hoverIndex !== index) {
+            state.hoverIndex = index;
+            drawChart();
+        }
+        const bar = geom.bars[index];
+        tooltip.innerHTML = `
+            <div class="tt-tip-time">${escapeHtml(bar.time)}</div>
+            <div class="tt-tip-grid">
+                <span>开</span><b>${fmt(bar.open)}</b>
+                <span>高</span><b>${fmt(bar.high)}</b>
+                <span>低</span><b>${fmt(bar.low)}</b>
+                <span>收</span><b>${fmt(bar.close)}</b>
+                <span>量</span><b>${niceNumber(Number(bar.volume || 0))}</b>
+                <span>EMA8</span><b>${fmt(bar.ema8, 3)}</b>
+                <span>EMA13</span><b>${fmt(bar.ema13, 3)}</b>
+                <span>EMA144</span><b>${fmt(bar.ema144, 3)}</b>
+                <span>EMA166</span><b>${fmt(bar.ema166, 3)}</b>
+            </div>`;
+        tooltip.hidden = false;
+        const tipW = 190;
+        const left = Math.min(geom.cssW - tipW - 8, Math.max(8, px + 14));
+        const top = Math.min(geom.cssH - 170, Math.max(8, py - 30));
+        tooltip.style.left = `${left}px`;
+        tooltip.style.top = `${top}px`;
+    }
+
+    // ----- Events -----
+    $('radar-grid').addEventListener('click', event => {
+        const card = event.target.closest('.tt-radar-card');
+        if (card) selectStock(card.dataset.code);
+    });
+    $('tf-tabs').addEventListener('click', event => {
+        const tab = event.target.closest('.tf-tab');
+        if (tab) selectTimeframe(tab.dataset.tf);
+    });
+    $('tf-matrix').addEventListener('click', event => {
+        const row = event.target.closest('.tt-matrix-row');
+        if (row) selectTimeframe(row.dataset.tf);
+    });
+
+    const canvas = $('tt-chart');
+    canvas.addEventListener('pointermove', updateTooltip);
+    canvas.addEventListener('pointerleave', () => {
+        state.hoverIndex = null;
+        $('tt-tooltip').hidden = true;
+        drawChart();
+    });
+
+    let resizeTimer = null;
+    const scheduleDraw = () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(drawChart, 80);
+    };
+    if (window.ResizeObserver) {
+        new ResizeObserver(scheduleDraw).observe(canvas.parentElement);
+    }
+    window.addEventListener('resize', scheduleDraw);
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return;
+        scheduleDraw();
+        if (Date.now() - state.lastSync > REFRESH_MS) {
+            loadOverview({ silent: true });
+        }
+    });
+    setInterval(() => {
+        if (!document.hidden) loadOverview({ silent: true });
+    }, REFRESH_MS);
+
+    loadOverview();
+})();
+</script>
+</body>
+</html>

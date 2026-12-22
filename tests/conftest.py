@@ -65,17 +65,19 @@ def client(mock_db_conn):
 @pytest.fixture(autouse=True)
 def reset_monitor_cache():
     from api import monitor_routes
-    from services import dividends, eps_service
+    from services import dividends, eps_service, market_data, screener_service, t_trade_service
     from services.portfolio_service import PortfolioService
 
-    monitor_routes._monitor_cache['data'] = None
-    monitor_routes._monitor_cache['timestamp'] = None
-    PortfolioService.reset_caches()
-    eps_service.clear_eps_cache()
-    dividends.clear_caches()
+    def clear_new_caches():
+        monitor_routes._monitor_cache['data'] = None
+        monitor_routes._monitor_cache['timestamp'] = None
+        PortfolioService.reset_caches()
+        eps_service.clear_eps_cache()
+        dividends.clear_caches()
+        market_data.reset_caches()
+        screener_service.reset_caches()
+        t_trade_service.reset_caches()
+
+    clear_new_caches()
     yield
-    monitor_routes._monitor_cache['data'] = None
-    monitor_routes._monitor_cache['timestamp'] = None
-    PortfolioService.reset_caches()
-    eps_service.clear_eps_cache()
-    dividends.clear_caches()
+    clear_new_caches()

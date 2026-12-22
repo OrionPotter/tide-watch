@@ -7,7 +7,9 @@ from api.learn_routes import learn_router
 from api.monitor_routes import monitor_router
 from api.portfolio_routes import portfolio_router
 from api.recap_routes import recap_router
+from api.screener_routes import screener_router
 from api.stock_list_routes import stock_list_router
+from api.t_trade_routes import t_trade_router
 from api.tools_routes import tools_router
 
 ROUTERS = (
@@ -20,6 +22,8 @@ ROUTERS = (
     (admin_router, '/api/admin', 'admin'),
     (tools_router, '/api/tools', 'tools'),
     (stock_list_router, '/api/stock-list', 'stock-list'),
+    (t_trade_router, '/api/t-trade', 't-trade'),
+    (screener_router, '/api/screener', 'screener'),
 )
 
 

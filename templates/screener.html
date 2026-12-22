@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>选股中心 · Tidewatch</title>
+    <link href="/static/vendor/bootstrap.min.css" rel="stylesheet">
+    <link href="/static/styles.css" rel="stylesheet">
+    <link href="/static/screener.css" rel="stylesheet">
+    <link href="/static/navigation.css" rel="stylesheet">
+</head>
+<body class="tide-page">
+{% set active = "/screener" %}
+{% include "_navigation.html" %}
+<div class="app-shell">
+    <section class="hero">
+        <div class="hero-head">
+            <div class="hero-title">
+                <h1>选股中心</h1>
+                <p>用可复现的指标与量价策略扫描股票池：支持 MACD 的「金叉启动 / 多头延续」与量价关系的「放量突破 / 缩量回踩」。</p>
+            </div>
+            <div class="hero-actions">
+                <span class="last-update" id="update-time">等待同步</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="surface section">
+        <div class="section-title">
+            <div>
+                <h3>选择策略</h3>
+                <p>两种策略、四种模式，点击切换后自动重新筛选。</p>
+            </div>
+            <span class="last-update" style="color:#52647c">每 60 秒自动同步</span>
+        </div>
+        <div class="strategy-grid" id="strategy-grid">
+            <button type="button" class="strategy-card is-active" data-strategy="macd" aria-pressed="true">
+                <div class="strategy-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 3 6-8 M16 7h4v4"/><path d="M3 21h18"/></svg>
+                </div>
+                <div class="strategy-body">
+                    <div class="strategy-title-row">
+                        <h4>MACD 策略</h4>
+                        <span class="badge-soft badge-primary-soft">2 种模式</span>
+                    </div>
+                    <p class="strategy-tagline">捕捉动能拐点与趋势延续</p>
+                    <p class="strategy-desc">使用标准 MACD(12, 26, 9) 计算 DIF、DEA 与红绿柱，结合量比和 20 日均线确认信号质量。</p>
+                    <div class="strategy-modes">金叉启动 · 多头延续</div>
+                </div>
+            </button>
+            <button type="button" class="strategy-card" data-strategy="volume_price" aria-pressed="false">
+                <div class="strategy-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M4 20V10 M9 20V5 M14 20v-8 M19 20V8"/><path d="M2 20h20"/></svg>
+                </div>
+                <div class="strategy-body">
+                    <div class="strategy-title-row">
+                        <h4>量价关系</h4>
+                        <span class="badge-soft badge-cyan-soft">2 种模式</span>
+                    </div>
+                    <p class="strategy-tagline">从量能与价格结构寻找确认</p>
+                    <p class="strategy-desc">比较最新成交量与近 5 日均量，结合 20 日高点位置、均线结构和 K 线形态，筛选放量突破或缩量回踩。</p>
+                    <div class="strategy-modes">放量突破 · 缩量回踩</div>
+                </div>
+            </button>
+        </div>
+    </section>
+
+    <section class="surface section">
+        <div class="screener-controls">
+            <div class="control-group">
+                <span class="control-label">策略模式</span>
+                <div class="filter-chips" id="mode-chips"></div>
+            </div>
+            <div class="control-group">
+                <span class="control-label">股票池</span>
+                <div class="filter-chips" id="pool-chips"></div>
+            </div>
+        </div>
+        <div class="screener-note" id="pool-note">正在加载选股数据...</div>
+        <div class="toolbar-summary" id="summary-text" style="margin-top:8px">正在扫描...</div>
+    </section>
+
+    <div class="screener-layout">
+        <section class="surface section screener-results">
+            <div class="section-title">
+                <div>
+                    <h3 id="results-title">筛选结果</h3>
+                    <p id="results-sub">正在加载策略...</p>
+                </div>
+                <span class="last-update" style="color:#52647c" id="result-count"></span>
+            </div>
+            <div class="table-wrap">
+                <table class="table-modern screener-table">
+                    <thead>
+                        <tr>
+                            <th class="text-center">排名</th>
+                            <th>股票</th>
+                            <th class="text-end">现价</th>
+                            <th class="text-end">涨跌幅</th>
+                            <th class="text-center">信号</th>
+                            <th>关键指标</th>
+                            <th class="text-end">评分</th>
+                        </tr>
+                    </thead>
+                    <tbody id="screener-body">
+                        <tr><td colspan="7" class="empty-state">正在加载选股数据...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <aside class="screener-side">
+            <section class="surface section screener-detail">
+                <div class="section-title">
+                    <div>
+                        <h3 style="font-size:20px">个股详情</h3>
+                        <p id="detail-meta">点击左侧结果查看指标与走势</p>
+                    </div>
+                </div>
+                <div class="empty-state" id="detail-empty" style="padding:26px 12px">正在扫描，稍后展示入选个股详情...</div>
+                <div id="detail-content" hidden>
+                    <div class="detail-head">
+                        <div>
+                            <div class="detail-name" id="detail-name">-</div>
+                            <div class="detail-code" id="detail-code">-</div>
+                        </div>
+                        <div class="detail-quote">
+                            <div class="detail-price" id="detail-price">-</div>
+                            <div class="detail-change" id="detail-change">-</div>
+                        </div>
+                    </div>
+                    <div class="detail-badges" id="detail-badges"></div>
+                    <div class="spark-box">
+                        <div id="detail-spark" class="spark-wrap"></div>
+                        <div class="spark-caption" id="detail-spark-caption">近 30 个交易日收盘走势</div>
+                    </div>
+                    <div class="detail-metrics" id="detail-metrics"></div>
+                    <div class="detail-reasons-title">入选理由</div>
+                    <ul class="detail-reasons" id="detail-reasons"></ul>
+                    <div class="detail-date" id="detail-date"></div>
+                </div>
+            </section>
+
+            <section class="surface section screener-rules">
+                <div class="section-title">
+                    <div>
+                        <h3 style="font-size:20px" id="rules-title">策略规则</h3>
+                        <p id="rules-desc"></p>
+                    </div>
+                </div>
+                <ol class="rules-list" id="rules-list"></ol>
+                <div class="rules-score-note">评分范围 0–98，用于横向比较当前股票池内的信号质量，不代表收益预期。</div>
+                <div class="tt-disclaimer" style="margin-top:12px">以上筛选基于历史日线数据和技术指标，仅供研究参考，不构成投资建议。</div>
+            </section>
+        </aside>
+    </div>
+</div>
+
+<script src="/static/ui.js"></script>
+<script>
+(() => {
+    const REFRESH_MS = 60000;
+    const STRATEGY_META = {
+        macd: {
+            label: 'MACD 策略',
+            defaultMode: 'golden_cross',
+            description: '使用标准 MACD(12, 26, 9) 计算 DIF、DEA 与红绿柱，结合量比和 20 日均线确认信号质量。',
+            modes: [
+                {
+                    id: 'golden_cross',
+                    label: '金叉启动',
+                    description: 'DIF 在近 3 个交易日内上穿 DEA，红柱转强，并叠加量能与均线确认。',
+                    rules: [
+                        'DIF 在近 3 个交易日内上穿 DEA，且当前 DIF 高于 DEA、MACD 红柱为正',
+                        '红柱较前一日继续放大（若金叉后柱体明显缩短则剔除）',
+                        'DIF、DEA 位于零轴上方加分；仍在零轴下方视为左侧反弹并降分',
+                        '量比 ≥ 1.1、收盘价站上 20 日均线、近 5 日上涨作为确认项加分'
+                    ]
+                },
+                {
+                    id: 'bullish',
+                    label: '多头延续',
+                    description: 'DIF、DEA 均位于零轴上方，红柱继续放大，收盘价站稳 20 日均线。',
+                    rules: [
+                        'DIF 位于 DEA 上方，且 DIF、DEA 均位于零轴上方',
+                        'MACD 红柱为正且较前一日放大',
+                        '收盘价站上 20 日均线',
+                        '量比 ≥ 1.1、20 日均线保持上行作为趋势延续加分'
+                    ]
+                }
+            ]
+        },
+        volume_price: {
+            label: '量价关系',
+            defaultMode: 'breakout',
+            description: '比较最新成交量与近 5 日均量，结合 20 日高点位置、均线结构和 K 线形态，筛选放量突破或缩量回踩。',
+            modes: [
+                {
+                    id: 'breakout',
+                    label: '放量突破',
+                    description: '量比明显放大，收盘站上 20 日均线，并逼近或突破近 20 日高点，寻找量价齐升。',
+                    rules: [
+                        '量比 ≥ 1.5（最新成交量 ÷ 前 5 日均量），且最新成交量大于 0',
+                        '收盘价站上 20 日均线，当日上涨，近 5 日累计上涨',
+                        '收盘价达到前 20 日高点的 97% 以上：突破高点或逼近高点均计入评分',
+                        '量比越高、站上 5/10/20 日均线多头排列、收阳线及 5 日涨幅放大均加分'
+                    ]
+                },
+                {
+                    id: 'pullback',
+                    label: '缩量回踩',
+                    description: '价格自 20 日高点温和回撤，成交量收缩至 5 日均量下方，同时守住 20 日均线。',
+                    rules: [
+                        '收盘价守住 20 日均线，当日跌幅不超过 3%',
+                        '较近 20 日高点回撤 1.5%–12%',
+                        '量比 ≤ 0.85（缩量），且最新成交量大于 0',
+                        '回撤 3%–8%、守住 10 日线、20 日线上行、收阳线及跌幅收窄均加分'
+                    ]
+                }
+            ]
+        }
+    };
+    const POOLS = {
+        watchlist: {
+            label: '持仓 + 监控',
+            hint: '基于本地日线数据，覆盖当前持仓与监控股票，结果缓存 60 秒。'
+        },
+        market: {
+            label: '全市场活跃 60',
+            hint: '按成交额取全市场前 60 只活跃样本并拉取日线，首次约 10–20 秒，样本缓存 30 分钟。'
+        }
+    };
+    const METRIC_META = {
+        dif: { label: 'DIF', format: v => Number(v).toFixed(3) },
+        dea: { label: 'DEA', format: v => Number(v).toFixed(3) },
+        hist: { label: 'MACD 柱', format: v => `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(3)}` },
+        volume_ratio: { label: '量比', format: v => Number(v).toFixed(2) },
+        ma20: { label: '20 日均线', format: v => Number(v).toFixed(2) },
+        cross_days_ago: { label: '金叉距今', format: v => Number(v) === 0 ? '今日' : `${Number(v)} 日前` },
+        return_5d: { label: '5 日涨跌', format: v => `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(2)}%` },
+        drawdown_from_high: { label: '距 20 日高点', format: v => `${Number(v).toFixed(2)}%` },
+        distance_to_high: { label: '距前 20 日高', format: v => `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(2)}%` },
+        change_pct: { label: '当日涨跌', format: v => `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(2)}%` }
+    };
+
+    const state = {
+        strategy: 'macd',
+        mode: 'golden_cross',
+        pool: 'watchlist',
+        data: null,
+        selectedCode: null,
+        seq: 0,
+        loading: false,
+        lastSync: 0
+    };
+
+    const $ = id => document.getElementById(id);
+    const badgeClass = tone => `badge-${['success', 'danger', 'warning', 'primary', 'cyan', 'gray'].includes(tone) ? tone : 'gray'}-soft`;
+    const badge = (text, tone) => `<span class="badge-soft ${badgeClass(tone)}">${escapeHtml(text || '-')}</span>`;
+    const pctClass = value => value > 0 ? 'status-positive' : (value < 0 ? 'status-negative' : 'status-neutral');
+    const fmtPct = value => (value === null || value === undefined || Number.isNaN(Number(value))) ? '-' : `${Number(value) > 0 ? '+' : ''}${Number(value).toFixed(2)}%`;
+    const fmtPrice = value => (value === null || value === undefined || Number.isNaN(Number(value))) ? '-' : Number(value).toFixed(2);
+    const nowTime = () => new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    const modeMeta = () => STRATEGY_META[state.strategy].modes.find(item => item.id === state.mode);
+
+    function renderControls() {
+        document.querySelectorAll('.strategy-card').forEach(card => {
+            const active = card.dataset.strategy === state.strategy;
+            card.classList.toggle('is-active', active);
+            card.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        const meta = STRATEGY_META[state.strategy];
+        $('mode-chips').innerHTML = meta.modes.map(mode => `
+            <button type="button" class="chip-btn${mode.id === state.mode ? ' is-active' : ''}" data-mode="${mode.id}">${escapeHtml(mode.label)}</button>`).join('');
+        $('pool-chips').innerHTML = Object.entries(POOLS).map(([id, pool]) => `
+            <button type="button" class="chip-btn${id === state.pool ? ' is-active' : ''}" data-pool="${id}">${escapeHtml(pool.label)}</button>`).join('');
+        renderRules();
+    }
+
+    function renderRules() {
+        const meta = STRATEGY_META[state.strategy];
+        const mode = modeMeta();
+        $('rules-title').textContent = `${meta.label} · ${mode.label}`;
+        $('rules-desc').textContent = mode.description;
+        $('rules-list').innerHTML = mode.rules.map(rule => `<li>${escapeHtml(rule)}</li>`).join('');
+    }
+
+    function setPoolNote(text, warning = false) {
+        const node = $('pool-note');
+        node.textContent = text;
+        node.classList.toggle('is-warning', warning);
+    }
+
+    function showLoading() {
+        const meta = STRATEGY_META[state.strategy];
+        const mode = modeMeta();
+        const isMarket = state.pool === 'market';
+        $('results-title').textContent = `${meta.label} · ${mode.label}`;
+        $('results-sub').textContent = mode.description;
+        $('result-count').textContent = '扫描中...';
+        setPoolNote(POOLS[state.pool].hint + (isMarket ? ' 正在拉取全市场活跃样本，请稍候...' : ''), false);
+        $('summary-text').textContent = isMarket
+            ? '正在获取全市场活跃样本日线数据，首次约需 10–20 秒...'
+            : '正在扫描持仓与监控股票...';
+        $('screener-body').innerHTML = `<tr><td colspan="7" class="empty-state"><span class="scr-spinner" aria-hidden="true"></span>${isMarket ? '正在扫描全市场活跃样本...' : '正在扫描股票池...'}</td></tr>`;
+        $('detail-content').hidden = true;
+        $('detail-empty').hidden = false;
+        $('detail-empty').textContent = isMarket ? '正在扫描全市场活跃样本，完成后展示详情...' : '正在扫描，稍后展示入选个股详情...';
+        $('detail-meta').textContent = '等待筛选结果';
+        state.lastSync = 0;
+    }
+
+    function renderResults(payload) {
+        const data = payload;
+        const summary = data.summary || {};
+        const results = data.results || [];
+        state.data = data;
+        state.lastSync = Date.now();
+        $('update-time').textContent = `自动同步 · ${nowTime()}`;
+
+        $('results-title').textContent = `${data.strategy_label} · ${data.mode_label}`;
+        $('results-sub').textContent = data.mode_description || '';
+        $('result-count').textContent = `命中 ${summary.matched_count} / 扫描 ${summary.scanned_count}`;
+        $('summary-text').textContent = `股票池：${summary.universe_label || data.pool_label}（候选 ${summary.universe_size} 只，完成扫描 ${summary.scanned_count} 只）· 命中 ${summary.matched_count} 只${summary.data_as_of ? ` · 日线数据截至 ${summary.data_as_of}` : ''}`;
+
+        let note = summary.universe_note || POOLS[data.pool]?.hint || '';
+        if (summary.fallback) note = `${note}`;
+        setPoolNote(note, Boolean(summary.fallback));
+
+        if (!results.length) {
+            $('screener-body').innerHTML = '<tr><td colspan="7" class="empty-state">当前条件下暂无命中，可切换策略模式或股票池查看。</td></tr>';
+            state.selectedCode = null;
+            renderDetailEmpty('暂无符合条件的股票，详情暂为空。');
+            return;
+        }
+
+        const exists = results.some(item => item.code === state.selectedCode);
+        if (!exists) state.selectedCode = results[0].code;
+
+        $('screener-body').innerHTML = results.map(item => {
+            const selected = item.code === state.selectedCode ? ' is-selected' : '';
+            const highScore = item.score >= 90 ? ' is-high' : (item.score >= 80 ? ' is-good' : '');
+            const chips = (item.metric_chips || []).map(chip => `
+                <span class="scr-chip"><small>${escapeHtml(chip.label)}</small><b>${escapeHtml(chip.value)}</b></span>`).join('');
+            return `
+                <tr class="scr-row${selected}" data-code="${escapeHtml(item.code)}" tabindex="0" role="button" aria-pressed="${selected ? 'true' : 'false'}">
+                    <td class="text-center"><span class="scr-rank">${item.rank}</span></td>
+                    <td>
+                        <div class="scr-stock-name">${escapeHtml(item.name)}</div>
+                        <div class="table-subtext">${escapeHtml(item.code)}</div>
+                    </td>
+                    <td class="text-end mono">${fmtPrice(item.close)}</td>
+                    <td class="text-end mono ${pctClass(item.change_pct)}">${fmtPct(item.change_pct)}</td>
+                    <td class="text-center">${badge(item.signal_label, data.strategy === 'macd' ? 'primary' : 'cyan')}</td>
+                    <td><div class="scr-chips">${chips}</div></td>
+                    <td class="text-end"><span class="scr-score${highScore}">${item.score}</span></td>
+                </tr>`;
+        }).join('');
+
+        const selectedItem = results.find(item => item.code === state.selectedCode) || results[0];
+        renderDetail(selectedItem);
+    }
+
+    function renderDetailEmpty(message) {
+        $('detail-content').hidden = true;
+        $('detail-empty').hidden = false;
+        $('detail-empty').textContent = message;
+        $('detail-meta').textContent = '点击左侧结果查看指标与走势';
+    }
+
+    function renderSparkline(values, positive) {
+        const nums = (values || []).map(Number).filter(value => Number.isFinite(value));
+        if (nums.length < 2) return '<div class="empty-state" style="padding:18px">暂无走势数据</div>';
+        const width = 320;
+        const height = 110;
+        const pad = { top: 10, right: 8, bottom: 14, left: 8 };
+        const min = Math.min(...nums);
+        const max = Math.max(...nums);
+        const span = max - min || 1;
+        const points = nums.map((value, index) => {
+            const x = pad.left + index * (width - pad.left - pad.right) / (nums.length - 1);
+            const y = pad.top + (max - value) / span * (height - pad.top - pad.bottom);
+            return [x, y];
+        });
+        const line = points.map(point => `${point[0].toFixed(1)},${point[1].toFixed(1)}`).join(' ');
+        const area = `${pad.left},${height - pad.bottom} ${line} ${width - pad.right},${height - pad.bottom}`;
+        const color = positive ? '#dc2626' : '#16a34a';
+        const fill = positive ? 'rgba(220, 38, 38, .10)' : 'rgba(22, 163, 74, .10)';
+        const last = points[points.length - 1];
+        const first = points[0];
+        return `
+            <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="近30个交易日收盘走势">
+                <line x1="${pad.left}" y1="${height - pad.bottom}" x2="${width - pad.right}" y2="${height - pad.bottom}" stroke="rgba(15,23,42,.08)" stroke-width="1"/>
+                <polygon points="${area}" fill="${fill}"/>
+                <polyline points="${line}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+                <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.2" fill="${color}"/>
+                <circle cx="${first[0].toFixed(1)}" cy="${first[1].toFixed(1)}" r="2.4" fill="#94a3b8"/>
+            </svg>`;
+    }
+
+    function renderDetail(item) {
+        if (!item) {
+            renderDetailEmpty('请选择左侧股票查看详情。');
+            return;
+        }
+        $('detail-content').hidden = false;
+        $('detail-empty').hidden = true;
+        $('detail-meta').textContent = `排名 #${item.rank} · 日线数据 ${item.data_date || '-'}`;
+
+        $('detail-name').textContent = item.name;
+        $('detail-code').textContent = item.code;
+        $('detail-price').textContent = `¥${fmtPrice(item.close)}`;
+        $('detail-change').innerHTML = `<span class="${pctClass(item.change_pct)}">${fmtPct(item.change_pct)}</span>`;
+        const tone = item.strategy === 'macd' ? 'primary' : 'cyan';
+        $('detail-badges').innerHTML = `${badge(item.signal_label, tone)} <span class="detail-score">评分 <b>${item.score}</b></span>`;
+
+        const spark = item.sparkline || [];
+        const positive = spark.length > 1 ? Number(spark[spark.length - 1]) >= Number(spark[0]) : Number(item.change_pct) >= 0;
+        $('detail-spark').innerHTML = renderSparkline(spark, positive);
+        if (spark.length > 1) {
+            const low = Math.min(...spark.map(Number));
+            const high = Math.max(...spark.map(Number));
+            const total = (Number(spark[spark.length - 1]) / Number(spark[0]) - 1) * 100;
+            $('detail-spark-caption').innerHTML = `近 ${spark.length} 个交易日收盘走势 · 区间 ${low.toFixed(2)} – ${high.toFixed(2)} · <span class="${pctClass(total)}">${fmtPct(total)}</span>`;
+        } else {
+            $('detail-spark-caption').textContent = '近 30 个交易日收盘走势';
+        }
+
+        const metrics = item.metrics || {};
+        const cards = Object.entries(metrics).map(([key, value]) => {
+            const meta = METRIC_META[key];
+            if (!meta || value === null || value === undefined) return '';
+            return `<div class="scr-metric"><span>${escapeHtml(meta.label)}</span><b>${escapeHtml(meta.format(value))}</b></div>`;
+        }).filter(Boolean);
+        cards.push(`<div class="scr-metric"><span>日线数据</span><b>${escapeHtml(item.data_date || '-')}</b></div>`);
+        $('detail-metrics').innerHTML = cards.join('');
+
+        $('detail-reasons').innerHTML = (item.reasons || []).map(reason => `<li>${escapeHtml(reason)}</li>`).join('');
+        $('detail-date').textContent = `数据截至 ${item.data_date || '-'} 收盘 · 页面每 60 秒自动同步`;
+    }
+
+    function showError(message) {
+        if (state.data) {
+            $('update-time').textContent = `同步失败，将自动重试 · ${nowTime()}`;
+            return;
+        }
+        $('screener-body').innerHTML = `<tr><td colspan="7" class="empty-state">加载失败：${escapeHtml(message)}，页面将自动重试。</td></tr>`;
+        $('result-count').textContent = '加载失败';
+        setPoolNote(`加载失败：${message}`, true);
+        $('summary-text').textContent = '选股数据暂时不可用，稍后将自动重试';
+        $('update-time').textContent = '同步失败 · 自动重试中';
+        renderDetailEmpty('选股数据暂时不可用，稍后自动重试。');
+    }
+
+    async function loadResults({ silent = false } = {}) {
+        if (silent && state.loading) return;
+        state.loading = true;
+        const seq = ++state.seq;
+        if (!silent) showLoading();
+        try {
+            const params = new URLSearchParams({
+                strategy: state.strategy,
+                mode: state.mode,
+                pool: state.pool
+            });
+            const response = await fetch(`/api/screener?${params.toString()}`, { cache: 'no-store' });
+            const payload = await response.json().catch(() => ({}));
+            if (seq !== state.seq) return;
+            if (!response.ok) throw new Error(payload.detail || payload.message || '选股数据暂时不可用');
+            renderResults(payload.data);
+        } catch (error) {
+            if (seq !== state.seq) return;
+            showError(error.message || '选股数据暂时不可用');
+        } finally {
+            if (seq === state.seq) state.loading = false;
+        }
+    }
+
+    function selectStrategy(strategy) {
+        if (!STRATEGY_META[strategy] || strategy === state.strategy) return;
+        state.strategy = strategy;
+        state.mode = STRATEGY_META[strategy].defaultMode;
+        state.selectedCode = null;
+        state.data = null;
+        renderControls();
+        loadResults();
+    }
+
+    function selectMode(mode) {
+        if (!STRATEGY_META[state.strategy].modes.some(item => item.id === mode) || mode === state.mode) return;
+        state.mode = mode;
+        state.selectedCode = null;
+        state.data = null;
+        renderControls();
+        loadResults();
+    }
+
+    function selectPool(pool) {
+        if (!POOLS[pool] || pool === state.pool) return;
+        state.pool = pool;
+        state.selectedCode = null;
+        state.data = null;
+        renderControls();
+        loadResults();
+    }
+
+    function selectStock(code) {
+        if (!code) return;
+        const result = (state.data?.results || []).find(item => item.code === code);
+        if (!result) return;
+        state.selectedCode = code;
+        document.querySelectorAll('.scr-row').forEach(row => {
+            const active = row.dataset.code === code;
+            row.classList.toggle('is-selected', active);
+            row.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        renderDetail(result);
+    }
+
+    $('strategy-grid').addEventListener('click', event => {
+        const card = event.target.closest('.strategy-card');
+        if (card) selectStrategy(card.dataset.strategy);
+    });
+    $('mode-chips').addEventListener('click', event => {
+        const chip = event.target.closest('[data-mode]');
+        if (chip) selectMode(chip.dataset.mode);
+    });
+    $('pool-chips').addEventListener('click', event => {
+        const chip = event.target.closest('[data-pool]');
+        if (chip) selectPool(chip.dataset.pool);
+    });
+    $('screener-body').addEventListener('click', event => {
+        const row = event.target.closest('.scr-row');
+        if (row) selectStock(row.dataset.code);
+    });
+    $('screener-body').addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const row = event.target.closest('.scr-row');
+        if (!row) return;
+        event.preventDefault();
+        selectStock(row.dataset.code);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && Date.now() - state.lastSync > REFRESH_MS) {
+            loadResults({ silent: true });
+        }
+    });
+    setInterval(() => {
+        if (!document.hidden) loadResults({ silent: true });
+    }, REFRESH_MS);
+
+    renderControls();
+    loadResults();
+})();
+</script>
+</body>
+</html>

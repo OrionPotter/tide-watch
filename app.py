@@ -83,6 +83,8 @@ PAGE_TEMPLATES = {
     '/learn': 'learn.html',
     '/monitor': 'monitor.html',
     '/recaps': 'recaps.html',
+    '/screener': 'screener.html',
+    '/t-trade': 't_trade.html',
     '/tools': 'tools.html',
 }
 
