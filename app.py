@@ -5,13 +5,19 @@ from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from api.router_registry import register_api_routers
-from utils.api_helpers import INTERNAL_ERROR_MESSAGE
+from utils.api_helpers import (
+    DATABASE_UNAVAILABLE_MESSAGE,
+    INTERNAL_ERROR_MESSAGE,
+    sanitize_non_finite,
+)
 from utils.db import DatabaseUnavailableError, close_db_pool, init_db_pool
 from utils.logger import get_logger
 from utils.paths import STATIC_DIR
@@ -41,7 +47,7 @@ async def lifespan(app: FastAPI):
         from services.kline_service import KlineService
 
         SchedulerService.add_cron_job(
-            KlineService.auto_update_kline_data,
+            KlineService.auto_update_kline_data_async,
             hour=15,
             minute=5,
             job_id='daily_kline_update',
@@ -51,7 +57,7 @@ async def lifespan(app: FastAPI):
         from services.stock_list_service import StockListService
 
         SchedulerService.add_cron_job(
-            StockListService.auto_update_stock_list,
+            StockListService.auto_update_stock_list_async,
             hour=12,
             minute=0,
             job_id='daily_stock_list_update',
@@ -126,10 +132,15 @@ def create_app() -> FastAPI:
             )
         return response
 
+    @app.exception_handler(RequestValidationError)
+    async def handle_request_validation(request: Request, exc: RequestValidationError):
+        detail = sanitize_non_finite(jsonable_encoder(exc.errors()))
+        return JSONResponse(status_code=422, content={'detail': detail})
+
     @app.exception_handler(DatabaseUnavailableError)
     async def handle_database_unavailable(request: Request, exc: DatabaseUnavailableError):
         logger.error('数据库不可用: %s %s - %s', request.method, request.url.path, exc)
-        return JSONResponse(status_code=503, content={'detail': '数据库暂时不可用，请稍后重试'})
+        return JSONResponse(status_code=503, content={'detail': DATABASE_UNAVAILABLE_MESSAGE})
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception):

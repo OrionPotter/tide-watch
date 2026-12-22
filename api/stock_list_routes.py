@@ -1,7 +1,8 @@
 from datetime import datetime
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from services.stock_list_service import StockListService
 from utils.api_helpers import INTERNAL_ERROR_MESSAGE
+from utils.db import DatabaseUnavailableError
 from utils.logger import get_logger
 
 logger = get_logger('stock_list_routes')
@@ -10,19 +11,26 @@ stock_list_router = APIRouter()
 
 
 @stock_list_router.get('')
-async def get_stock_list():
-    """获取所有股票代码"""
+async def get_stock_list(
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    """分页获取股票代码"""
     logger.info("GET /api/stock-list - 请求开始")
     try:
-        stocks = await StockListService.get_all_stocks_async()
+        stocks = await StockListService.get_all_stocks_async(limit=limit, offset=offset)
         result = {
             'status': 'success',
             'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
             'count': len(stocks),
+            'limit': limit,
+            'offset': offset,
             'data': [stock.to_dict() for stock in stocks]
         }
         logger.info(f"GET /api/stock-list - 返回成功，股票数量: {len(stocks)}")
         return result
+    except DatabaseUnavailableError:
+        raise
     except Exception as e:
         logger.error(f"GET /api/stock-list - 请求失败: {e}")
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
@@ -41,6 +49,8 @@ async def get_stock_count():
         }
         logger.info(f"GET /api/stock-list/count - 返回成功，股票总数: {count}")
         return result
+    except DatabaseUnavailableError:
+        raise
     except Exception as e:
         logger.error(f"GET /api/stock-list/count - 请求失败: {e}")
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
@@ -64,17 +74,19 @@ async def get_stock_by_code(code: str):
         raise HTTPException(status_code=404, detail="股票不存在")
     except HTTPException:
         raise
+    except DatabaseUnavailableError:
+        raise
     except Exception as e:
         logger.error(f"GET /api/stock-list/{code} - 请求失败: {e}")
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
 
 
 @stock_list_router.get('/search/{keyword}')
-async def search_stocks(keyword: str):
+async def search_stocks(keyword: str, limit: int = Query(50, ge=1, le=200)):
     """搜索股票"""
     logger.info(f"GET /api/stock-list/search/{keyword} - 请求开始")
     try:
-        stocks = await StockListService.search_stocks_async(keyword)
+        stocks = await StockListService.search_stocks_async(keyword, limit=limit)
         result = {
             'status': 'success',
             'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
@@ -83,6 +95,8 @@ async def search_stocks(keyword: str):
         }
         logger.info(f"GET /api/stock-list/search/{keyword} - 返回成功，匹配数量: {len(stocks)}")
         return result
+    except DatabaseUnavailableError:
+        raise
     except Exception as e:
         logger.error(f"GET /api/stock-list/search/{keyword} - 请求失败: {e}")
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
@@ -101,6 +115,8 @@ async def update_stock_list():
         }
         logger.info(f"POST /api/stock-list/update - 返回成功: {message}")
         return result
+    except DatabaseUnavailableError:
+        raise
     except Exception as e:
         logger.error(f"POST /api/stock-list/update - 请求失败: {e}")
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)

@@ -7,6 +7,7 @@ from schemas.monitor import MonitorStockCreate, MonitorStockUpdate, ToggleStock,
 from services.monitor_service import MonitorService
 from services.background_task_service import create_task
 from utils.api_helpers import INTERNAL_ERROR_MESSAGE, current_timestamp, success_response
+from utils.db import DatabaseUnavailableError
 from utils.logger import get_logger
 
 logger = get_logger('monitor_routes')
@@ -46,6 +47,8 @@ async def get_monitor():
             _monitor_cache['data'] = result
             _monitor_cache['timestamp'] = current_time
         return result
+    except DatabaseUnavailableError:
+        raise
     except Exception as exc:
         logger.error(f'GET /api/monitor failed: {exc}')
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
@@ -56,6 +59,8 @@ async def list_monitor_stocks():
     try:
         stocks = await MonitorService.get_all_monitor_stocks()
         return success_response(data=stocks)
+    except DatabaseUnavailableError:
+        raise
     except Exception as exc:
         logger.error(f'GET /api/monitor/stocks failed: {exc}')
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
@@ -63,13 +68,16 @@ async def list_monitor_stocks():
 
 @monitor_router.post('/stocks')
 async def create_monitor_stock(data: MonitorStockCreate):
-    success, msg = await MonitorService.create_monitor_stock(
-        data.code,
-        data.name,
-        data.timeframe,
-        data.reasonable_pe_min,
-        data.reasonable_pe_max,
-    )
+    try:
+        success, msg = await MonitorService.create_monitor_stock(
+            data.code,
+            data.name,
+            data.timeframe,
+            data.reasonable_pe_min,
+            data.reasonable_pe_max,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return bool_status_response(success, msg, msg)
 
 
@@ -80,13 +88,16 @@ async def update_monitor_stock(code: str, data: MonitorStockUpdate):
         raise HTTPException(status_code=400, detail='请提供要更新的字段')
     if any(value is None for value in updates.values()):
         raise HTTPException(status_code=400, detail='更新的字段不能为空')
-    success, msg = await MonitorService.update_monitor_stock(
-        code,
-        name=updates.get('name'),
-        timeframe=updates.get('timeframe'),
-        pe_min=updates.get('reasonable_pe_min'),
-        pe_max=updates.get('reasonable_pe_max'),
-    )
+    try:
+        success, msg = await MonitorService.update_monitor_stock(
+            code,
+            name=updates.get('name'),
+            timeframe=updates.get('timeframe'),
+            pe_min=updates.get('reasonable_pe_min'),
+            pe_max=updates.get('reasonable_pe_max'),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return bool_status_response(success, msg, msg)
 
 
@@ -128,6 +139,8 @@ async def update_kline(request: Request, data: UpdateKline):
 
         create_task(run_update(), name="manual-kline-update")
         return success_response(message='K线更新任务已启动')
+    except DatabaseUnavailableError:
+        raise
     except Exception as exc:
         logger.error(f'POST /api/monitor/update-kline failed: {exc}')
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)

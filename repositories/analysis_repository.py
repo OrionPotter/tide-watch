@@ -6,41 +6,16 @@ from utils.logger import get_logger
 logger = get_logger('analysis_repository')
 
 
-class AnalysisRepository:
-    @staticmethod
-    async def ensure_table():
-        async with get_db_conn() as conn:
-            await conn.execute(
-                '''
-                CREATE TABLE IF NOT EXISTS analysis_reports (
-                    id SERIAL PRIMARY KEY,
-                    code VARCHAR(20) NOT NULL,
-                    stock_name VARCHAR(100),
-                    period VARCHAR(20) NOT NULL,
-                    kline_count INTEGER NOT NULL,
-                    model_name VARCHAR(100) NOT NULL,
-                    prompt_text TEXT NOT NULL,
-                    input_payload JSONB NOT NULL,
-                    analysis_markdown TEXT NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-                '''
-            )
-            await conn.execute('CREATE INDEX IF NOT EXISTS idx_analysis_reports_created_at ON analysis_reports(created_at DESC)')
-            await conn.execute('CREATE INDEX IF NOT EXISTS idx_analysis_reports_code ON analysis_reports(code)')
-            await conn.execute(
-                '''
-                CREATE TABLE IF NOT EXISTS prompt_assets (
-                    asset_key VARCHAR(255) PRIMARY KEY,
-                    category VARCHAR(50) NOT NULL,
-                    source_path TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-                '''
-            )
-            await conn.execute('CREATE INDEX IF NOT EXISTS idx_prompt_assets_category ON prompt_assets(category)')
+def _affected_rows(result: str) -> int:
+    if not result:
+        return 0
+    try:
+        return int(result.rsplit(' ', 1)[-1])
+    except (ValueError, IndexError):
+        return 0
 
+
+class AnalysisRepository:
     @staticmethod
     async def upsert_prompt_asset(*, asset_key: str, category: str, source_path: str, content: str) -> None:
         async with get_db_conn() as conn:
@@ -134,4 +109,4 @@ class AnalysisRepository:
     async def delete_report(report_id: int) -> bool:
         async with get_db_conn() as conn:
             result = await conn.execute('DELETE FROM analysis_reports WHERE id = $1', report_id)
-            return result.endswith('1')
+            return _affected_rows(result) > 0

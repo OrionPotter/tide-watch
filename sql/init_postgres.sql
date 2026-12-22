@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS portfolio (
     id SERIAL PRIMARY KEY,
     code TEXT UNIQUE NOT NULL,
     name TEXT NOT NULL,
-    cost_price REAL NOT NULL,
+    cost_price NUMERIC(18, 4) NOT NULL,
     shares INTEGER NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -26,8 +26,8 @@ CREATE TABLE IF NOT EXISTS monitor_stocks (
     code TEXT UNIQUE NOT NULL,
     name TEXT NOT NULL,
     timeframe TEXT NOT NULL CHECK (timeframe IN ('1d', '2d', '3d')),
-    reasonable_pe_min REAL DEFAULT 15 CHECK (reasonable_pe_min > 0),
-    reasonable_pe_max REAL DEFAULT 20 CHECK (reasonable_pe_max > 0),
+    reasonable_pe_min NUMERIC(10, 4) DEFAULT 15 CHECK (reasonable_pe_min > 0),
+    reasonable_pe_max NUMERIC(10, 4) DEFAULT 20 CHECK (reasonable_pe_max > 0),
     enabled INTEGER DEFAULT 1 CHECK (enabled IN (0, 1)),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -39,18 +39,18 @@ CREATE TABLE IF NOT EXISTS monitor_data_cache (
     id SERIAL PRIMARY KEY,
     code TEXT NOT NULL,
     timeframe TEXT NOT NULL,
-    current_price REAL NOT NULL CHECK (current_price > 0),
-    ema144 REAL,
-    ema188 REAL,
-    ema5 REAL,
-    ema10 REAL,
-    ema20 REAL,
-    ema30 REAL,
-    ema60 REAL,
-    ema7 REAL,
-    ema21 REAL,
-    ema42 REAL,
-    eps_forecast REAL CHECK (eps_forecast IS NULL OR eps_forecast > 0),
+    current_price NUMERIC(18, 6) NOT NULL CHECK (current_price > 0),
+    ema144 NUMERIC(18, 6),
+    ema188 NUMERIC(18, 6),
+    ema5 NUMERIC(18, 6),
+    ema10 NUMERIC(18, 6),
+    ema20 NUMERIC(18, 6),
+    ema30 NUMERIC(18, 6),
+    ema60 NUMERIC(18, 6),
+    ema7 NUMERIC(18, 6),
+    ema21 NUMERIC(18, 6),
+    ema42 NUMERIC(18, 6),
+    eps_forecast NUMERIC(18, 6),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(code, timeframe)
 );
@@ -59,13 +59,13 @@ CREATE TABLE IF NOT EXISTS monitor_data_cache (
 CREATE TABLE IF NOT EXISTS stock_kline_data (
     id SERIAL PRIMARY KEY,
     code TEXT NOT NULL,
-    date TEXT NOT NULL,
-    open REAL NOT NULL CHECK (open > 0),
-    close REAL NOT NULL CHECK (close > 0),
-    high REAL NOT NULL CHECK (high > 0),
-    low REAL NOT NULL CHECK (low > 0),
-    volume INTEGER NOT NULL CHECK (volume >= 0),
-    amount REAL NOT NULL CHECK (amount >= 0),
+    date DATE NOT NULL,
+    open NUMERIC(18, 4) NOT NULL CHECK (open > 0),
+    close NUMERIC(18, 4) NOT NULL CHECK (close > 0),
+    high NUMERIC(18, 4) NOT NULL CHECK (high > 0),
+    low NUMERIC(18, 4) NOT NULL CHECK (low > 0),
+    volume BIGINT NOT NULL CHECK (volume >= 0),
+    amount NUMERIC(20, 4) NOT NULL CHECK (amount >= 0),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(code, date),
@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS stock_kline_data (
 -- 创建K线更新日志表
 CREATE TABLE IF NOT EXISTS kline_update_log (
     id SERIAL PRIMARY KEY,
-    update_date TEXT UNIQUE NOT NULL,
+    update_date DATE UNIQUE NOT NULL,
     success_count INTEGER NOT NULL DEFAULT 0 CHECK (success_count >= 0),
     total_count INTEGER NOT NULL DEFAULT 0 CHECK (total_count >= 0),
     status TEXT NOT NULL CHECK (status IN ('success', 'partial', 'failed')),
@@ -270,71 +270,13 @@ LIMIT 1;
 -- EPS 预测缓存表
 CREATE TABLE IF NOT EXISTS eps_cache (
     code TEXT PRIMARY KEY,
-    eps_value REAL,
+    eps_value NUMERIC(18, 6),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- EPS 缓存索引
 CREATE INDEX IF NOT EXISTS idx_eps_cache_updated_at ON eps_cache(updated_at);
-
--- ============================================
--- 行业板块历史数据表
--- ============================================
-CREATE TABLE IF NOT EXISTS industry_board_history (
-    id SERIAL PRIMARY KEY,
-    board_code VARCHAR(20) NOT NULL,           -- 板块代码
-    board_name VARCHAR(50) NOT NULL,           -- 板块名称
-    trade_date DATE NOT NULL,                  -- 交易日期
-    rank INTEGER,                              -- 当日排名
-    latest_price NUMERIC(10, 2),               -- 最新价
-    change_amount NUMERIC(10, 2),              -- 涨跌额
-    change_percent NUMERIC(6, 2),              -- 涨跌幅(%)
-    market_cap BIGINT,                         -- 总市值
-    turnover_rate NUMERIC(6, 2),               -- 换手率(%)
-    up_count INTEGER,                          -- 上涨家数
-    down_count INTEGER,                         -- 下跌家数
-    leading_stock VARCHAR(50),                 -- 领涨股票
-    leading_stock_change_percent NUMERIC(6, 2),-- 领涨股票涨跌幅(%)
-    
-    -- 资金流向字段（从 10jqka 获取）
-    company_count INTEGER,                      -- 公司家数
-    index_value NUMERIC(10, 2),                -- 行业指数
-    inflow NUMERIC(10, 2),                     -- 流入资金(亿)
-    outflow NUMERIC(10, 2),                    -- 流出资金(亿)
-    net_amount NUMERIC(10, 2),                 -- 净额(亿)
-    
-    -- 计算字段（用于分析）
-    avg_price_3d NUMERIC(10, 2),               -- 3日均价
-    avg_price_7d NUMERIC(10, 2),               -- 7日均价
-    price_trend_3d VARCHAR(10),                -- 3日趋势(up/down/flat)
-    price_trend_7d VARCHAR(10),                -- 7日趋势(up/down/flat)
-    turnover_avg_3d NUMERIC(6, 2),             -- 3日平均换手率
-    turnover_avg_7d NUMERIC(6, 2),             -- 7日平均换手率
-    turnover_trend_3d VARCHAR(10),             -- 换手率3日趋势
-    turnover_trend_7d VARCHAR(10),             -- 换手率7日趋势
-    
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    UNIQUE(board_code, trade_date)
-);
-
--- 行业板块表索引
-CREATE INDEX IF NOT EXISTS idx_industry_board_code ON industry_board_history(board_code);
-CREATE INDEX IF NOT EXISTS idx_industry_trade_date ON industry_board_history(trade_date);
-CREATE INDEX IF NOT EXISTS idx_industry_board_date ON industry_board_history(board_code, trade_date);
-
--- 行业板块表注释
-COMMENT ON TABLE industry_board_history IS '行业板块历史数据表';
-COMMENT ON COLUMN industry_board_history.price_trend_3d IS '3日价格趋势: up-上涨, down-下跌, flat-持平';
-COMMENT ON COLUMN industry_board_history.turnover_trend_3d IS '3日换手率趋势: up-上升, down-下降, flat-持平';
-
--- ============================================
--- 添加 last_update 字段到 stock_list 表
--- ============================================
-ALTER TABLE stock_list ADD COLUMN IF NOT EXISTS last_update TIMESTAMP;
-CREATE INDEX IF NOT EXISTS idx_stock_list_last_update ON stock_list(last_update);
 
 -- ============================================
 -- 价格行为分析报告

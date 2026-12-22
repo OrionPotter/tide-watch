@@ -5,6 +5,7 @@ from repositories.portfolio_repository import StockRepository
 from schemas.portfolio import PortfolioStockCreate, PortfolioStockUpdate
 from services.portfolio_service import PortfolioService
 from utils.api_helpers import INTERNAL_ERROR_MESSAGE, current_timestamp, success_response
+from utils.db import DatabaseUnavailableError
 from utils.logger import get_logger
 
 logger = get_logger('portfolio_routes')
@@ -23,6 +24,8 @@ async def get_portfolio():
             summary=summary,
             clean_nan=True,
         )
+    except DatabaseUnavailableError:
+        raise
     except Exception as exc:
         logger.error(f'GET /api/portfolio failed: {exc}')
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)

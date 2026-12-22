@@ -23,11 +23,57 @@ async def test_snapshot(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_snapshot_failure(monkeypatch):
+async def test_snapshot_failure_falls_back_to_stale(monkeypatch):
     cache = routes.DashboardCache()
     cache.snapshot = {'timestamp': 'old'}
     cache.created = routes.time.monotonic() - 301
     monkeypatch.setattr(routes, 'build_dashboard', AsyncMock(side_effect=RuntimeError))
+    assert await cache.read() == {'timestamp': 'old', 'stale': True}
+
+
+@pytest.mark.asyncio
+async def test_snapshot_failure_without_snapshot_returns_503(monkeypatch):
+    cache = routes.DashboardCache()
+    monkeypatch.setattr(routes, 'build_dashboard', AsyncMock(side_effect=RuntimeError))
     with pytest.raises(routes.HTTPException) as exc:
         await cache.read()
     assert exc.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_invalidate_during_build_rebuilds(monkeypatch):
+    cache = routes.DashboardCache()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    async def build(refresh=False):
+        calls.append(refresh)
+        if len(calls) == 1:
+            started.set()
+            await release.wait()
+            return {'v': 0}
+        return {'v': 1}
+
+    monkeypatch.setattr(routes, 'build_dashboard', build)
+    first = asyncio.create_task(cache.read())
+    await started.wait()
+    second = asyncio.create_task(cache.read(refresh=True))
+    await asyncio.sleep(0)
+    release.set()
+    assert await first == {'v': 1}
+    assert await second == {'v': 1}
+    assert cache.snapshot == {'v': 1}
+    assert calls == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_invalidate_clears_snapshot_and_forces_refresh(monkeypatch):
+    cache = routes.DashboardCache()
+    build = AsyncMock(side_effect=[{'v': 0}, {'v': 1}])
+    monkeypatch.setattr(routes, 'build_dashboard', build)
+    assert await cache.read() == {'v': 0}
+    cache.invalidate()
+    assert cache.snapshot is None
+    assert await cache.read() == {'v': 1}
+    assert build.await_args_list[-1].kwargs == {'refresh': True}

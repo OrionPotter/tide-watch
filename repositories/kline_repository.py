@@ -1,8 +1,11 @@
-from utils.db import get_db_conn
-from utils.logger import get_logger
-from utils.stock_code import normalize_stock_code, stock_code_variants, try_normalize_stock_code
-from datetime import datetime, timedelta
+import math
+from datetime import date, datetime, timedelta
+
 import pandas as pd
+
+from utils.db import DatabaseUnavailableError, get_db_conn
+from utils.logger import get_logger
+from utils.stock_code import stock_code_variants, try_normalize_stock_code
 
 logger = get_logger('kline_repository')
 
@@ -13,11 +16,44 @@ def _format_date(value) -> str:
     return str(value)[:10]
 
 
+def _to_date(value) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if hasattr(value, 'strftime'):
+        return value.date() if hasattr(value, 'date') else value
+    return datetime.strptime(str(value).strip()[:10], '%Y-%m-%d').date()
+
+
+def _to_float(value, default: float = 0.0) -> float:
+    if value is None:
+        return default
+    try:
+        if pd.isna(value):
+            return default
+    except (TypeError, ValueError):
+        pass
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return default
+    return result if math.isfinite(result) else default
+
+
+def _to_int(value, default: int = 0) -> int:
+    result = _to_float(value, float(default))
+    return int(result)
+
+
 def _build_rows(records) -> pd.DataFrame | None:
     if not records:
         return None
     df = pd.DataFrame(records)
     df.columns = ['日期', '开盘', '收盘', '最高', '最低', 'volume', 'amount']
+    df['日期'] = df['日期'].map(_format_date)
+    for column in ('开盘', '收盘', '最高', '最低', 'volume', 'amount'):
+        df[column] = pd.to_numeric(df[column], errors='coerce').astype(float)
     return df.iloc[::-1]
 
 
@@ -32,8 +68,10 @@ class KlineRepository:
         async with get_db_conn() as conn:
             try:
                 insert_data = [
-                    (canonical, _format_date(row['日期']), row['开盘'], row['收盘'],
-                     row['最高'], row['最低'], int(row.get('volume', 0) or 0), row.get('amount', 0) or 0)
+                    (canonical, _to_date(row['日期']),
+                     _to_float(row['开盘']), _to_float(row['收盘']),
+                     _to_float(row['最高']), _to_float(row['最低']),
+                     _to_int(row.get('volume', 0)), _to_float(row.get('amount', 0)))
                     for _, row in kline_data.iterrows()
                 ]
                 await conn.executemany(
@@ -48,6 +86,8 @@ class KlineRepository:
                 )
                 logger.info("SQL: 批量插入/更新成功")
                 return True, len(insert_data)
+            except DatabaseUnavailableError:
+                raise
             except Exception as e:
                 logger.error(f"SQL: 批量插入/更新失败: {e}")
                 return False, "保存K线失败"
@@ -71,8 +111,10 @@ class KlineRepository:
                         continue
                     canonical = try_normalize_stock_code(code)
                     insert_data = [
-                        (canonical, _format_date(row['日期']), row['开盘'], row['收盘'],
-                         row['最高'], row['最低'], int(row.get('volume', 0) or 0), row.get('amount', 0) or 0)
+                        (canonical, _to_date(row['日期']),
+                         _to_float(row['开盘']), _to_float(row['收盘']),
+                         _to_float(row['最高']), _to_float(row['最低']),
+                         _to_int(row.get('volume', 0)), _to_float(row.get('amount', 0)))
                         for _, row in df.iterrows()
                     ]
                     if not insert_data:
@@ -96,6 +138,8 @@ class KlineRepository:
                 )
                 logger.info(f"SQL: 批量保存成功，{len(saved_keys)} 只股票，{total_records} 条记录")
                 return len(saved_keys), len(kline_data_dict), total_records
+            except DatabaseUnavailableError:
+                raise
             except Exception as e:
                 logger.error(f"SQL: 批量保存失败: {e}")
                 return 0, len(kline_data_dict), 0
@@ -132,28 +176,28 @@ class KlineRepository:
             per_code: dict[str, dict[str, tuple[str, dict]]] = {code: {} for code in codes}
             for row in rows:
                 actual_code = row['code']
-                date = row['date']
+                day = _format_date(row['date'])
                 record = {
-                    'date': date,
-                    'open': row['open'],
-                    'close': row['close'],
-                    'high': row['high'],
-                    'low': row['low'],
-                    'volume': row['volume'],
-                    'amount': row['amount'],
+                    'date': day,
+                    'open': _to_float(row['open']),
+                    'close': _to_float(row['close']),
+                    'high': _to_float(row['high']),
+                    'low': _to_float(row['low']),
+                    'volume': _to_int(row['volume']),
+                    'amount': _to_float(row['amount']),
                 }
                 for original_code in owners.get(actual_code, []):
-                    existing = per_code[original_code].get(date)
+                    existing = per_code[original_code].get(day)
                     canonical = canonical_map[original_code]
                     if existing is None or (actual_code == canonical and existing[0] != canonical):
-                        per_code[original_code][date] = (actual_code, record)
+                        per_code[original_code][day] = (actual_code, record)
 
         result = {}
         for code in codes:
             dated = per_code[code]
             if dated:
                 ordered_dates = sorted(dated.keys(), reverse=True)[:limit]
-                records = [dated[date][1] for date in ordered_dates]
+                records = [dated[day][1] for day in ordered_dates]
                 result[code] = _build_rows(records)
             else:
                 result[code] = None
@@ -212,13 +256,13 @@ class KlineRepository:
                     KlineData(
                         id=row['id'],
                         code=row['code'],
-                        date=row['date'],
-                        open=row['open'],
-                        close=row['close'],
-                        high=row['high'],
-                        low=row['low'],
-                        volume=row['volume'],
-                        amount=row['amount'],
+                        date=_format_date(row['date']),
+                        open=_to_float(row['open']),
+                        close=_to_float(row['close']),
+                        high=_to_float(row['high']),
+                        low=_to_float(row['low']),
+                        volume=_to_int(row['volume']),
+                        amount=_to_float(row['amount']),
                         created_at=row['created_at'],
                         updated_at=row['updated_at']
                     )
@@ -237,7 +281,7 @@ class KlineRepository:
                 variants,
             )
             logger.debug(f"SQL: 查询返回最新日期: {result}")
-            return result
+            return _format_date(result) if result is not None else None
 
     @staticmethod
     async def get_latest_dates_batch(codes):
@@ -264,7 +308,7 @@ class KlineRepository:
         latest_dates = {}
         for code in codes:
             dates = [actual_dates[variant] for variant in variants_map[code] if variant in actual_dates]
-            latest_dates[code] = max(dates) if dates else None
+            latest_dates[code] = _format_date(max(dates)) if dates else None
 
         logger.debug(f"SQL: 批量查询完成，返回 {len([v for v in latest_dates.values() if v is not None])} 条有效记录")
         return latest_dates
@@ -305,7 +349,7 @@ class KlineRepository:
     async def has_updated_today():
         """检查今天是否已更新"""
         async with get_db_conn() as conn:
-            today = datetime.now().strftime('%Y-%m-%d')
+            today = datetime.now().date()
             result = await conn.fetchval(
                 "SELECT status FROM kline_update_log WHERE update_date = $1 AND status = 'success'",
                 today
@@ -316,7 +360,7 @@ class KlineRepository:
     async def record_update(success_count, total_count, status='success'):
         """记录更新日志"""
         async with get_db_conn() as conn:
-            today = datetime.now().strftime('%Y-%m-%d')
+            today = datetime.now().date()
             try:
                 await conn.execute(
                     '''INSERT INTO kline_update_log
@@ -329,6 +373,8 @@ class KlineRepository:
                     today, success_count, total_count, status
                 )
                 return True
+            except DatabaseUnavailableError:
+                raise
             except Exception as e:
                 logger.error(f"记录更新日志失败: {e}")
                 return False
@@ -352,10 +398,10 @@ class KlineRepository:
         conditions = ['code = ANY($1)']
         params = [variants]
         if start_date:
-            params.append(start_date)
+            params.append(_to_date(start_date))
             conditions.append(f'date >= ${len(params)}')
         if end_date:
-            params.append(end_date)
+            params.append(_to_date(end_date))
             conditions.append(f'date <= ${len(params)}')
         params.append(canonical)
         priority_index = len(params)
@@ -375,11 +421,18 @@ class KlineRepository:
             seen_dates = {}
             ordered_dates = []
             for row in rows:
-                date = row['date']
-                if date not in seen_dates:
-                    seen_dates[date] = dict(row)
-                    ordered_dates.append(date)
-            data = [seen_dates[date] for date in ordered_dates]
+                day = _format_date(row['date'])
+                if day not in seen_dates:
+                    seen_dates[day] = {
+                        '日期': day,
+                        '开盘': _to_float(row['open']),
+                        '收盘': _to_float(row['close']),
+                        '最高': _to_float(row['high']),
+                        '最低': _to_float(row['low']),
+                        '成交量': _to_int(row['volume']),
+                        '成交额': _to_float(row['amount']),
+                    }
+                    ordered_dates.append(day)
+            data = [seen_dates[day] for day in ordered_dates]
             df = pd.DataFrame(data)
-            df.columns = ['日期', '开盘', '收盘', '最高', '最低', '成交量', '成交额']
             return df

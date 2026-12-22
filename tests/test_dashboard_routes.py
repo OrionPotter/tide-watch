@@ -20,36 +20,26 @@ class TestDashboardRoutes:
                 'reason_tags': ['低估', '多头'],
             }
         ]
-        dashboard_data = {
-            'portfolio_summary': {
-                'market_value': 100000.0,
-                'profit': 8000.0,
-                'annual_dividend': 1200.0,
-            },
-            'portfolio_rows': [
-                {
-                    'code': 'sh600519',
-                    'name': '贵州茅台',
-                    'current_price': 1688.0,
-                    'cost_price': 1500.0,
-                    'market_value': 84400.0,
-                    'profit': 9400.0,
-                }
-            ],
-            'focus_stocks': monitor_stocks,
-            'buy_candidates': monitor_stocks,
-            'risk_stocks': [],
-            'system_status': {
-                'holding_count': 1,
-                'monitor_count': 1,
-                'focus_count': 1,
-            },
+        portfolio_rows = [
+            {
+                'code': 'sh600519',
+                'name': '贵州茅台',
+                'current_price': 1688.0,
+                'cost_price': 1500.0,
+                'market_value': 84400.0,
+                'profit': 9400.0,
+            }
+        ]
+        portfolio_summary = {
+            'market_value': 100000.0,
+            'profit': 8000.0,
+            'annual_dividend': 1200.0,
         }
 
         with patch('services.monitor_service.MonitorService.get_enriched_monitor_data', new_callable=AsyncMock) as mock_monitor, \
-             patch('services.dashboard_service.DashboardService.get_dashboard_data', new_callable=AsyncMock) as mock_dashboard:
+             patch('services.portfolio_service.PortfolioService.get_portfolio_data', new_callable=AsyncMock) as mock_portfolio:
             mock_monitor.return_value = monitor_stocks
-            mock_dashboard.return_value = dashboard_data
+            mock_portfolio.return_value = (portfolio_rows, portfolio_summary)
 
             response = client.get('/api/dashboard')
 
@@ -57,13 +47,21 @@ class TestDashboardRoutes:
             payload = response.json()
             assert payload['status'] == 'success'
             assert payload['data']['portfolio_summary']['market_value'] == 100000.0
+            assert payload['data']['portfolio_rows'][0]['code'] == 'sh600519'
             assert payload['data']['focus_stocks'][0]['name'] == '贵州茅台'
+            assert payload['data']['system_status'] == {
+                'holding_count': 1,
+                'monitor_count': 1,
+                'focus_count': 1,
+            }
             mock_monitor.assert_called_once()
-            mock_dashboard.assert_called_once_with(monitor_stocks)
+            mock_portfolio.assert_called_once_with(refresh=False)
 
     def test_get_dashboard_failure(self, client):
-        with patch('services.monitor_service.MonitorService.get_enriched_monitor_data', new_callable=AsyncMock) as mock_monitor:
+        with patch('services.monitor_service.MonitorService.get_enriched_monitor_data', new_callable=AsyncMock) as mock_monitor, \
+             patch('services.portfolio_service.PortfolioService.get_portfolio_data', new_callable=AsyncMock) as mock_portfolio:
             mock_monitor.side_effect = RuntimeError('dashboard failed')
+            mock_portfolio.return_value = ([], {})
 
             response = client.get('/api/dashboard')
 

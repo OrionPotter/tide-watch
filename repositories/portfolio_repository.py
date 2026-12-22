@@ -1,5 +1,7 @@
 # repositories/portfolio_repository.py
-from utils.db import get_db_conn
+import math
+
+from utils.db import DatabaseUnavailableError, get_db_conn
 from models.stock import Stock
 from utils.logger import get_logger
 from utils.stock_code import normalize_stock_code, stock_code_variants
@@ -10,6 +12,31 @@ logger = get_logger('portfolio_repository')
 def _affected_rows(result: str) -> bool:
     parts = (result or '').split()
     return bool(parts and parts[-1].isdigit() and int(parts[-1]) > 0)
+
+
+def _validate_holding(code, name, cost_price, shares, *, require_all=True):
+    normalized_code = normalize_stock_code(code) if code is not None else None
+    cleaned_name = name.strip() if isinstance(name, str) else None
+    if require_all:
+        if not cleaned_name:
+            raise ValueError('股票名称不能为空')
+        if len(cleaned_name) > 100:
+            raise ValueError('股票名称不能超过 100 个字符')
+        if not isinstance(cost_price, (int, float)) or not math.isfinite(cost_price) or cost_price <= 0:
+            raise ValueError('成本价必须大于 0')
+        if not isinstance(shares, int) or isinstance(shares, bool) or shares <= 0:
+            raise ValueError('持仓股数必须为正整数')
+    else:
+        if name is not None:
+            if not cleaned_name:
+                raise ValueError('股票名称不能为空')
+            if len(cleaned_name) > 100:
+                raise ValueError('股票名称不能超过 100 个字符')
+        if cost_price is not None and (not isinstance(cost_price, (int, float)) or not math.isfinite(cost_price) or cost_price <= 0):
+            raise ValueError('成本价必须大于 0')
+        if shares is not None and (not isinstance(shares, int) or isinstance(shares, bool) or shares <= 0):
+            raise ValueError('持仓股数必须为正整数')
+    return normalized_code, cleaned_name, cost_price, shares
 
 
 class StockRepository:
@@ -23,7 +50,7 @@ class StockRepository:
             rows = await conn.fetch('SELECT id, code, name, cost_price, shares FROM portfolio ORDER BY code')
             logger.info(f"SQL: 查询返回 {len(rows)} 条记录")
             return [
-                Stock(id=row['id'], code=row['code'], name=row['name'], cost_price=row['cost_price'], shares=row['shares'])
+                Stock(id=row['id'], code=row['code'], name=row['name'], cost_price=float(row['cost_price']), shares=row['shares'])
                 for row in rows
             ]
 
@@ -44,14 +71,14 @@ class StockRepository:
             )
             if row:
                 logger.info("SQL: 查询返回 1 条记录")
-                return Stock(id=row['id'], code=row['code'], name=row['name'], cost_price=row['cost_price'], shares=row['shares'])
+                return Stock(id=row['id'], code=row['code'], name=row['name'], cost_price=float(row['cost_price']), shares=row['shares'])
             logger.info("SQL: 查询返回 0 条记录")
             return None
 
     @staticmethod
     async def add(code, name, cost_price, shares):
         """添加股票"""
-        normalized_code = normalize_stock_code(code)
+        normalized_code, name, cost_price, shares = _validate_holding(code, name, cost_price, shares)
         logger.info("SQL: 新增持仓股票 %s", normalized_code)
         async with get_db_conn() as conn:
             try:
@@ -61,6 +88,8 @@ class StockRepository:
                 )
                 logger.info("SQL: 插入成功")
                 return True, "添加成功"
+            except DatabaseUnavailableError:
+                raise
             except Exception as e:
                 logger.error(f"SQL: 插入失败: {e}")
                 if 'unique' in str(e).lower() or 'duplicate' in str(e).lower():
@@ -70,6 +99,9 @@ class StockRepository:
     @staticmethod
     async def update(code, name=None, cost_price=None, shares=None):
         """更新股票（仅更新提供的字段）"""
+        code, name, cost_price, shares = _validate_holding(
+            code, name, cost_price, shares, require_all=False
+        )
         fields = []
         values = []
         for column, value in (('name', name), ('cost_price', cost_price), ('shares', shares)):

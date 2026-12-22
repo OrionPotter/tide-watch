@@ -3,13 +3,21 @@ import calendar
 from datetime import date
 from decimal import Decimal
 from functools import lru_cache
+import math
+import os
 import re
+import threading
 import time
 
 from bs4 import BeautifulSoup
 import requests
 
 from services.ths_market import code_of
+from utils.logger import get_logger
+
+logger = get_logger('dividends')
+_failure_until: dict[str, float] = {}
+_failure_lock = threading.Lock()
 
 
 def parse_bonus(html, today):
@@ -57,5 +65,36 @@ def _lookup(code, today, interval):
     return parse_bonus(response.content.decode("gbk", "replace"), today)
 
 
+def clear_caches():
+    _lookup.cache_clear()
+    with _failure_lock:
+        _failure_until.clear()
+
+
+def _failure_ttl() -> float:
+    raw = os.getenv('DIVIDEND_FAILURE_TTL_SECONDS', '').strip()
+    if not raw:
+        return 3600.0
+    try:
+        value = float(raw)
+    except ValueError:
+        return 3600.0
+    return value if math.isfinite(value) and value > 0 else 3600.0
+
+
 def dividend_ttm(symbol):
-    return _lookup(code_of(symbol), date.today(), int(time.monotonic()//3600))
+    code = code_of(symbol)
+    now = time.monotonic()
+    with _failure_lock:
+        if now < _failure_until.get(code, 0):
+            return None
+    try:
+        value = _lookup(code, date.today(), int(now // 3600))
+    except Exception as exc:
+        with _failure_lock:
+            _failure_until[code] = now + _failure_ttl()
+        logger.warning("获取 %s 分红明细失败: %s", code, exc)
+        return None
+    with _failure_lock:
+        _failure_until.pop(code, None)
+    return value

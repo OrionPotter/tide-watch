@@ -4,21 +4,16 @@ import asyncio
 import os
 import time
 
-import pandas as pd
-
 from repositories.cache_repository import MonitorDataCacheRepository
 from repositories.kline_repository import KlineRepository
 from repositories.monitor_repository import MonitorStockRepository
 from repositories.stock_list_repository import StockListRepository
 from services import ths_market
+from utils.db import DatabaseUnavailableError
 from utils.kline_utils import resample_kline
 from utils.logger import get_logger
 from utils.stock_code import normalize_stock_code, try_normalize_stock_code
 
-
-os.environ.pop('http_proxy', None)
-os.environ.pop('https_proxy', None)
-os.environ.pop('all_proxy', None)
 
 logger = get_logger('kline_service')
 
@@ -320,7 +315,7 @@ class KlineService:
     @staticmethod
     def batch_update_kline(force_update=False, max_workers=3):
         """同步包装器，用于向后兼容"""
-        max_concurrent = int(os.getenv('KLINE_UPDATE_CONCURRENT', '50'))
+        max_concurrent = int(os.getenv('KLINE_UPDATE_CONCURRENT', '10'))
         return asyncio.run(KlineService.batch_update_kline_async(force_update, max_concurrent=max_concurrent))
 
     @staticmethod
@@ -337,6 +332,8 @@ class KlineService:
             if len(df) > count:
                 df = df.tail(count)
             return df
+        except DatabaseUnavailableError:
+            raise
         except Exception as e:
             logger.error("获取 %s K线失败: %s", code, e)
             return None

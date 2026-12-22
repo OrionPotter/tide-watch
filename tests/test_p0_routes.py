@@ -57,7 +57,7 @@ class TestToolsHardening:
             '成交量': [1000],
             '成交额': [10800],
         })
-        malicious_code = 'sh600000"\r\nX-Injected: 1'
+        malicious_code = 'sh600000"\r\nX:1'
         payload = {
             'code': malicious_code,
             'format': 'csv',

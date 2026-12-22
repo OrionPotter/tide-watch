@@ -7,9 +7,11 @@ from services.portfolio_service import PortfolioService
 
 class DashboardService:
     @staticmethod
-    async def get_dashboard_data(monitor_stocks: list[dict[str, Any]], refresh: bool = False) -> dict[str, Any]:
-        portfolio_rows, portfolio_summary = await PortfolioService.get_portfolio_data(refresh=refresh)
-
+    def build_payload(
+        monitor_stocks: list[dict[str, Any]],
+        portfolio_rows: list[dict[str, Any]],
+        portfolio_summary: dict[str, Any],
+    ) -> dict[str, Any]:
         focus_stocks = sorted(
             [stock for stock in monitor_stocks if stock.get('is_focus')],
             key=lambda item: (item.get('score', 0), item.get('is_holding', False)),
@@ -38,3 +40,8 @@ class DashboardService:
                 'focus_count': len(focus_stocks),
             },
         }
+
+    @staticmethod
+    async def get_dashboard_data(monitor_stocks: list[dict[str, Any]], refresh: bool = False) -> dict[str, Any]:
+        portfolio_rows, portfolio_summary = await PortfolioService.get_portfolio_data(refresh=refresh)
+        return DashboardService.build_payload(monitor_stocks, portfolio_rows, portfolio_summary)

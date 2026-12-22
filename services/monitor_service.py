@@ -1,10 +1,10 @@
+import asyncio
+
 from repositories.monitor_repository import MonitorStockRepository
 from repositories.portfolio_repository import StockRepository
 from services.data_service import DataService
 from services.monitor_scoring_service import MonitorScoringService
-from services.service_helpers import clear_proxy_env, success_or_failure
-
-clear_proxy_env()
+from services.service_helpers import success_or_failure
 
 
 class MonitorService:
@@ -16,8 +16,10 @@ class MonitorService:
 
     @staticmethod
     async def get_enriched_monitor_data():
-        stocks = await DataService.get_monitor_data()
-        holdings = await StockRepository.get_all()
+        stocks, holdings = await asyncio.gather(
+            DataService.get_monitor_data(),
+            StockRepository.get_all(),
+        )
         holding_codes = {stock.code for stock in holdings}
 
         for stock in stocks:
@@ -80,6 +82,13 @@ class MonitorService:
 
     @staticmethod
     async def update_monitor_stock(code, name=None, timeframe=None, pe_min=None, pe_max=None):
+        if pe_min is not None or pe_max is not None:
+            existing = await MonitorStockRepository.get_by_code(code)
+            if existing is not None:
+                effective_min = pe_min if pe_min is not None else existing.reasonable_pe_min
+                effective_max = pe_max if pe_max is not None else existing.reasonable_pe_max
+                if effective_max <= effective_min:
+                    raise ValueError('合理市盈率上限必须大于下限')
         success = await MonitorStockRepository.update(
             code,
             name=name,

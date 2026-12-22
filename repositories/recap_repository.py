@@ -7,37 +7,16 @@ from utils.logger import get_logger
 logger = get_logger('recap_repository')
 
 
-class RecapRepository:
-    @staticmethod
-    async def ensure_table() -> None:
-        async with get_db_conn() as conn:
-            await conn.execute(
-                '''
-                CREATE TABLE IF NOT EXISTS trade_recaps (
-                    id SERIAL PRIMARY KEY,
-                    review_date TIMESTAMP NOT NULL,
-                    stock_name VARCHAR(100) NOT NULL,
-                    stock_code VARCHAR(20),
-                    take_profit NUMERIC(12, 4),
-                    stop_loss NUMERIC(12, 4),
-                    risk_reward_ratio NUMERIC(12, 4),
-                    profit_amount NUMERIC(14, 2),
-                    is_success BOOLEAN NOT NULL DEFAULT FALSE,
-                    failure_reason TEXT,
-                    strategy_tag VARCHAR(100),
-                    summary TEXT,
-                    lessons_learned TEXT,
-                    notes TEXT,
-                    image_path TEXT,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-                '''
-            )
-            await conn.execute('ALTER TABLE trade_recaps ADD COLUMN IF NOT EXISTS profit_amount NUMERIC(14, 2)')
-            await conn.execute('CREATE INDEX IF NOT EXISTS idx_trade_recaps_review_date ON trade_recaps(review_date DESC)')
-            await conn.execute('CREATE INDEX IF NOT EXISTS idx_trade_recaps_stock_code ON trade_recaps(stock_code)')
+def _affected_rows(result: str) -> int:
+    if not result:
+        return 0
+    try:
+        return int(result.rsplit(' ', 1)[-1])
+    except (ValueError, IndexError):
+        return 0
 
+
+class RecapRepository:
     @staticmethod
     def _build_model(row) -> RecapRecord:
         return RecapRecord(
@@ -187,10 +166,10 @@ class RecapRepository:
                 image_path,
                 record_id,
             )
-            return result.endswith('1')
+            return _affected_rows(result) > 0
 
     @staticmethod
     async def delete_record(record_id: int) -> bool:
         async with get_db_conn() as conn:
             result = await conn.execute('DELETE FROM trade_recaps WHERE id = $1', record_id)
-            return result.endswith('1')
+            return _affected_rows(result) > 0

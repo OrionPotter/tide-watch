@@ -49,7 +49,13 @@ createdb -h localhost -p 5432 -U postgres tidewatch
 psql -h localhost -p 5432 -U postgres -d tidewatch -v ON_ERROR_STOP=1 -f sql/init_postgres.sql
 ```
 
-[初始化脚本](sql/init_postgres.sql)会创建表、索引、触发器和视图，并写入**示例持仓和监控股票**。已有数据库请先备份、核对表结构，避免重复导入示例数据。
+[初始化脚本](sql/init_postgres.sql)会创建表、索引、触发器和视图，并写入**示例持仓和监控股票**。已有数据库请先备份，不要重复导入示例数据。
+
+如果数据库是按旧版脚本初始化的，请在备份后执行迁移脚本，将价格、市盈率等数值列升级为定点精度、日期列升级为 `DATE`，并清理未使用的旧表：
+
+```bash
+psql -h localhost -p 5432 -U postgres -d tidewatch -v ON_ERROR_STOP=1 -f sql/migrations/001_p1_precision_and_dates.sql
+```
 
 ### 4. 启动服务
 
@@ -102,7 +108,7 @@ uv run python app.py
 | A 股列表 | 优先使用 AKShare 股票代码表，失败时回退东方财富行情列表 |
 | 价格行为分析 | 优先使用数据库中的 K 线，可选开启联网回退 |
 
-**首页缓存**由[快照服务](api/dashboard_routes.py)管理。服务启动时预加载首页，30 秒内复用快照。超过 30 秒但不足 5 分钟时，先显示上次结果及时间，再在后台更新。快照达到 5 分钟后，请求会等待更新完成。点击「刷新数据」可跳过首页快照和持仓报价缓存，分红明细仍有独立缓存。
+**首页缓存**由[快照服务](api/dashboard_routes.py)管理。服务启动时预加载首页，30 秒内复用快照。超过 30 秒但不足 5 分钟时，先显示上次结果及时间，再在后台更新。快照达到 5 分钟后，请求会等待更新完成；更新失败时继续返回旧快照，没有可用快照时返回 503。点击「刷新数据」可跳过首页快照和持仓报价缓存，分红明细仍有独立缓存。
 
 **监控规则**由[监控服务](services/monitor_service.py)和[评分服务](services/monitor_scoring_service.py)实现。估值参考 EPS 预测与配置的市盈率区间，技术状态参考 EMA144 和 EMA188，趋势按相应周期的均线排列判断。外部数据可能延迟或缺失，评分和动作标签仅供研究参考。
 
@@ -126,6 +132,13 @@ uv run python app.py
 | `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_API_STYLE` | 生成分析报告时使用的模型接口配置 |
 | `OPENAI_MAX_TOKENS`、`OPENAI_TIMEOUT_SECONDS`、`OPENAI_MAX_ATTEMPTS` | 分析模型单次输出上限（默认 `4096`）、请求超时秒数（默认 `60`）和尝试次数（默认 `2`） |
 | `ANALYSIS_ALLOW_NETWORK_FALLBACK` | 本地 K 线不足时是否允许分析模块联网获取行情 |
+| `TIDEWATCH_LOG_FILE` | 可选日志文件路径，写入循环轮转的 UTF-8 文件（单文件上限 5MB，保留 3 份） |
+| `SPOT_TIMEOUT_SECONDS`、`SPOT_FAILURE_TTL_SECONDS` | 行情快照单次超时（默认 `10` 秒）与失败后退避时长（默认 `60` 秒） |
+| `QUOTE_HTTP_TIMEOUT_SECONDS`、`QUOTE_TOTAL_TIMEOUT_SECONDS`、`QUOTE_FAILURE_TTL_SECONDS` | 单只报价 HTTP 超时（默认 `5` 秒）、报价总超时（默认 `12` 秒）与失败后退避时长（默认 `30` 秒） |
+| `EPS_TIMEOUT_SECONDS`、`EPS_FAILURE_TTL_SECONDS` | EPS 预测获取超时（默认 `8` 秒）与失败后退避时长（默认 `600` 秒） |
+| `DIVIDEND_FAILURE_TTL_SECONDS` | 分红明细获取失败后的退避时长（默认 `3600` 秒） |
+
+价格相关数值统一校验为正数且拒绝 NaN/Infinity。外部行情请求会遵循系统代理环境变量；失败后在退避时间内快速跳过重复请求，避免页面被外部接口拖慢。
 
 修改 HTML、CSS 或 JavaScript 后刷新浏览器即可。Python 自动重载会中断正在执行的任务，并重新执行启动任务。开发期间可将 `AUTO_UPDATE_KLINE` 设为 `false`，避免频繁触发更新。
 
@@ -138,11 +151,15 @@ uv run python app.py
 
 ## 开发与测试
 
-测试使用 FastAPI 的 `TestClient`。当前项目未直接声明 `httpx`，可在测试命令中临时补充兼容版本。
+开发依赖（`pytest`、`pytest-asyncio`、`httpx`）声明在 `pyproject.toml` 的 `dev` 分组中，`uv sync` 会默认安装。测试不需要连接 PostgreSQL：
 
 ```bash
-uv run --with "httpx==0.27.2" python -m pytest tests
+uv run pytest tests
 ```
+
+部署时如不需要测试依赖，可使用 `uv sync --no-dev`。
+
+页面使用的 Bootstrap 和 marked 已放在 `static/vendor/`，不依赖外部 CDN。
 
 | 目录 | 内容 |
 | --- | --- |

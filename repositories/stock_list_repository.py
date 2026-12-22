@@ -1,4 +1,4 @@
-from utils.db import get_db_conn
+from utils.db import DatabaseUnavailableError, get_db_conn
 from utils.logger import get_logger
 from datetime import datetime, timedelta
 
@@ -9,11 +9,22 @@ class StockListRepository:
     """股票代码仓储层（异步版本）"""
 
     @staticmethod
-    async def get_all():
-        """获取所有股票代码"""
+    async def get_all(limit=None, offset=0):
+        """获取股票代码，可选分页"""
         logger.debug("SQL: SELECT code, name, last_update, created_at, updated_at FROM stock_list ORDER BY code")
         async with get_db_conn() as conn:
-            rows = await conn.fetch('SELECT code, name, last_update, created_at, updated_at FROM stock_list ORDER BY code')
+            if limit is None:
+                rows = await conn.fetch(
+                    'SELECT code, name, last_update, created_at, updated_at FROM stock_list ORDER BY code'
+                )
+            else:
+                rows = await conn.fetch(
+                    '''SELECT code, name, last_update, created_at, updated_at
+                       FROM stock_list
+                       ORDER BY code
+                       LIMIT $1 OFFSET $2''',
+                    limit, offset
+                )
             logger.debug(f"SQL: 查询返回 {len(rows)} 条记录")
             from models.stock_list import StockList
             return [
@@ -104,7 +115,7 @@ class StockListRepository:
     @staticmethod
     async def get_by_code(code):
         """根据代码获取股票"""
-        logger.debug(f"SQL: SELECT code, name, created_at, updated_at FROM stock_list WHERE code = '{code}'")
+        logger.debug("SQL: SELECT code, name, created_at, updated_at FROM stock_list WHERE code = $1")
         async with get_db_conn() as conn:
             row = await conn.fetchrow('SELECT code, name, created_at, updated_at FROM stock_list WHERE code = $1', code)
             if row:
@@ -138,6 +149,8 @@ class StockListRepository:
                 )
                 logger.info(f"SQL: 批量插入/更新成功")
                 return True, len(data)
+            except DatabaseUnavailableError:
+                raise
             except Exception as e:
                 logger.error(f"SQL: 批量插入/更新失败: {e}")
                 return False, "更新股票列表失败，请稍后重试"
@@ -152,13 +165,19 @@ class StockListRepository:
             return count
 
     @staticmethod
-    async def search_by_name(keyword):
+    async def search_by_name(keyword, limit=50):
         """根据名称搜索股票"""
-        logger.debug(f"SQL: SELECT code, name, created_at, updated_at FROM stock_list WHERE name LIKE '%{keyword}%'")
+        logger.debug("SQL: SELECT code, name, created_at, updated_at FROM stock_list WHERE name LIKE $1")
+        escaped = keyword.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
         async with get_db_conn() as conn:
             rows = await conn.fetch(
-                'SELECT code, name, created_at, updated_at FROM stock_list WHERE name LIKE $1 ORDER BY code',
-                f'%{keyword}%'
+                '''SELECT code, name, created_at, updated_at
+                   FROM stock_list
+                   WHERE name LIKE $1 ESCAPE '\\'
+                   ORDER BY code
+                   LIMIT $2''',
+                f'%{escaped}%',
+                limit,
             )
             logger.debug(f"SQL: 查询返回 {len(rows)} 条记录")
             from models.stock_list import StockList

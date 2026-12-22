@@ -1,23 +1,13 @@
 ﻿from services import ths_market
 import pandas as pd
-from datetime import datetime, timedelta
-import os
-from concurrent.futures import ThreadPoolExecutor
-import concurrent.futures
 import asyncio
 import time
-from dotenv import load_dotenv
 from repositories.cache_repository import MonitorDataCacheRepository
 from repositories.eps_cache_repository import EpsCacheRepository
+from utils.db import DatabaseUnavailableError
 from utils.kline_utils import resample_kline
 from utils.logger import get_logger
 from utils.stock_code import normalize_stock_code, strip_stock_prefix
-
-load_dotenv()
-
-os.environ.pop('http_proxy', None)
-os.environ.pop('https_proxy', None)
-os.environ.pop('all_proxy', None)
 
 logger = get_logger('data_service')
 
@@ -71,6 +61,8 @@ class DataService:
             if len(df) > count:
                 df = df.tail(count)
             return df
+        except DatabaseUnavailableError:
+            raise
         except Exception as exc:
             logger.error(f'获取 {stock_code} K 线数据失败: {exc}')
             return None
@@ -83,21 +75,13 @@ class DataService:
 
         code = DataService._strip_exchange_prefix(stock_code)
         try:
-            from services.eps_service import get_current_year_eps_forecast
-            eps = get_current_year_eps_forecast(code)
+            from services.eps_service import get_current_year_eps_forecast_async
+            eps = await get_current_year_eps_forecast_async(code)
             if eps is not None:
                 await EpsCacheRepository.set(stock_code, eps)
             return eps
-        except Exception as exc:
-            logger.error(f'获取 {stock_code} EPS 预测失败: {exc}')
-            return None
-
-    @staticmethod
-    def get_eps_forecast_sync(stock_code):
-        code = DataService._strip_exchange_prefix(stock_code)
-        try:
-            from services.eps_service import get_current_year_eps_forecast
-            return get_current_year_eps_forecast(code)
+        except DatabaseUnavailableError:
+            raise
         except Exception as exc:
             logger.error(f'获取 {stock_code} EPS 预测失败: {exc}')
             return None
@@ -248,6 +232,8 @@ class DataService:
                 current_price,
                 eps_forecast,
             )
+        except DatabaseUnavailableError:
+            raise
         except Exception as exc:
             logger.error(f'处理 {stock.code} 时出错: {exc}')
             return None
@@ -263,6 +249,8 @@ class DataService:
             _, current_price, _, _ = await PortfolioService.get_real_time_price_async(stock.code)
             kline_data = await DataService.get_stock_kline_data(stock.code, '1d', count=1000)
             return DataService._build_monitor_result_from_market_data(stock, monitor_config, kline_data, current_price)
+        except DatabaseUnavailableError:
+            raise
         except Exception as exc:
             logger.error(f'处理 {stock.code} 时出错: {exc}')
             return None
@@ -299,11 +287,13 @@ class DataService:
 
         if uncached_stocks:
             uncached_codes = [stock.code for stock in uncached_stocks]
-            kline_data_dict = await KlineRepository.get_batch_by_codes(uncached_codes, limit=1000)
 
             price_start = time.time()
             price_tasks = [PortfolioService.get_real_time_price_async(stock.code) for stock in uncached_stocks]
-            price_results = await asyncio.gather(*price_tasks, return_exceptions=True)
+            kline_data_dict, price_results = await asyncio.gather(
+                KlineRepository.get_batch_by_codes(uncached_codes, limit=1000),
+                asyncio.gather(*price_tasks, return_exceptions=True),
+            )
 
             price_map = {}
             for stock, result in zip(uncached_stocks, price_results):
@@ -313,7 +303,9 @@ class DataService:
                 else:
                     price_map[stock.code] = result[1]
 
-            logger.info(f'批量获取 {len(uncached_stocks)} 只股票实时价格，耗时: {time.time() - price_start:.2f}s')
+            logger.info(
+                f'并发获取 {len(uncached_stocks)} 只股票 K线及实时价格，耗时: {time.time() - price_start:.2f}s'
+            )
 
             process_start = time.time()
             tasks = [
@@ -350,21 +342,23 @@ class DataService:
 
             logger.info(f'从缓存获取 {len(cached_stocks)} 只股票的 EPS，需要重新获取 {len(uncached_eps_stocks)} 只')
             if uncached_eps_stocks:
-                loop = asyncio.get_event_loop()
-                with ThreadPoolExecutor(max_workers=10) as executor:
-                    eps_tasks = [
-                        loop.run_in_executor(executor, DataService.get_eps_forecast_sync, stock['code'])
-                        for stock in uncached_eps_stocks
-                    ]
-                    eps_results = await asyncio.gather(*eps_tasks, return_exceptions=True)
-                    for stock, eps in zip(uncached_eps_stocks, eps_results):
-                        if isinstance(eps, Exception):
-                            logger.error(f"获取 {stock['code']} EPS 失败: {eps}")
-                            stock['eps_forecast'] = None
-                        else:
-                            if eps is not None:
-                                await EpsCacheRepository.set(stock['code'], eps)
-                            stock['eps_forecast'] = eps
+                from services.eps_service import get_current_year_eps_forecast_async
+
+                semaphore = asyncio.Semaphore(5)
+
+                async def fetch_eps(stock_item):
+                    code = DataService._strip_exchange_prefix(stock_item['code'])
+                    async with semaphore:
+                        return stock_item, await get_current_year_eps_forecast_async(code)
+
+                eps_pairs = await asyncio.gather(*(fetch_eps(stock) for stock in uncached_eps_stocks))
+                eps_to_cache = []
+                for stock, eps in eps_pairs:
+                    stock['eps_forecast'] = eps
+                    if eps is not None:
+                        eps_to_cache.append((stock['code'], eps))
+                for code, eps in eps_to_cache:
+                    await EpsCacheRepository.set(code, eps)
 
             logger.info(f'批量获取 EPS 完成，耗时: {time.time() - eps_start:.2f}s')
 

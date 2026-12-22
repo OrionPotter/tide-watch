@@ -1,5 +1,6 @@
 ﻿from io import BytesIO
 from datetime import datetime
+import math
 import re
 from urllib.parse import quote
 
@@ -9,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from schemas.tools import CalculateCostRequest, ExportKlineRequest
 from utils.api_helpers import INTERNAL_ERROR_MESSAGE, success_response
+from utils.db import DatabaseUnavailableError
 from utils.logger import get_logger
 
 logger = get_logger('tools_routes')
@@ -44,13 +46,15 @@ def calculate_cost(data: CalculateCostRequest):
         total_shares = 0
         total_cost = 0.0
         for position in data.positions:
-            if position.price <= 0 or position.shares <= 0:
+            if not math.isfinite(position.price) or position.price <= 0 or position.shares <= 0:
                 raise HTTPException(status_code=400, detail='价格和股数必须大于0')
             total_shares += position.shares
             total_cost += position.price * position.shares
 
         if total_shares == 0:
             raise HTTPException(status_code=400, detail='总持仓数不能为0')
+        if not math.isfinite(total_cost):
+            raise HTTPException(status_code=400, detail='输入数值超出范围')
 
         return success_response(
             data={
@@ -74,19 +78,47 @@ async def get_export_stocks():
         from repositories.monitor_repository import MonitorStockRepository
 
         stocks = await MonitorStockRepository.get_enabled()
-        result = []
-        for stock in stocks:
-            result.append(
-                {
-                    'code': stock.code,
-                    'name': stock.name,
-                    'latest_date': await KlineRepository.get_latest_date(stock.code),
-                }
-            )
+        latest_dates = {}
+        if stocks:
+            latest_dates = await KlineRepository.get_latest_dates_batch([stock.code for stock in stocks])
+        result = [
+            {
+                'code': stock.code,
+                'name': stock.name,
+                'latest_date': latest_dates.get(stock.code),
+            }
+            for stock in stocks
+        ]
 
         return success_response(data=result, clean_nan=True)
+    except DatabaseUnavailableError:
+        raise
     except Exception as exc:
         logger.error(f'GET /api/tools/export-kline/stocks failed: {exc}')
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
+
+
+@tools_router.get('/portfolio-stocks')
+async def get_portfolio_stocks():
+    logger.info('GET /api/tools/portfolio-stocks')
+    try:
+        from repositories.portfolio_repository import StockRepository
+
+        stocks = await StockRepository.get_all()
+        data = [
+            {
+                'code': stock.code,
+                'name': stock.name,
+                'cost_price': round(float(stock.cost_price), 2),
+                'shares': stock.shares,
+            }
+            for stock in stocks
+        ]
+        return success_response(data=data, clean_nan=True)
+    except DatabaseUnavailableError:
+        raise
+    except Exception as exc:
+        logger.error(f'GET /api/tools/portfolio-stocks failed: {exc}')
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_MESSAGE)
 
 
@@ -123,6 +155,8 @@ async def export_kline(data: ExportKlineRequest):
             return _stream_csv(dataframe, filename)
         return _stream_excel(dataframe, filename)
     except HTTPException:
+        raise
+    except DatabaseUnavailableError:
         raise
     except Exception as exc:
         logger.error(f'POST /api/tools/export-kline failed: {exc}')

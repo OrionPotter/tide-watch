@@ -1,8 +1,11 @@
+import asyncio
 import os
+import weakref
 from contextlib import asynccontextmanager, contextmanager
 
 import asyncpg
-from asyncpg import PostgresError
+from asyncpg import InterfaceError
+from asyncpg.exceptions import PostgresConnectionError
 from dotenv import load_dotenv
 
 from utils.logger import get_logger
@@ -19,16 +22,32 @@ PG_MIN_CONN = int(os.getenv('PG_MIN_CONN', '5'))
 PG_MAX_CONN = int(os.getenv('PG_MAX_CONN', '50'))
 
 _pool = None
+_pool_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+UNAVAILABLE_ERRORS = (OSError, ConnectionError, asyncio.TimeoutError, PostgresConnectionError, InterfaceError)
 
 
 class DatabaseUnavailableError(RuntimeError):
     """Raised when PostgreSQL is unavailable for the current request."""
 
 
+def _get_pool_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _pool_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _pool_locks[loop] = lock
+    return lock
+
+
 async def init_db_pool():
     """Initialize the async PostgreSQL pool."""
     global _pool
-    if _pool is None:
+    if _pool is not None:
+        return
+    async with _get_pool_lock():
+        if _pool is not None:
+            return
         if not PG_PASSWORD:
             raise DatabaseUnavailableError("PG_PASSWORD is not configured")
         try:
@@ -43,7 +62,7 @@ async def init_db_pool():
                 command_timeout=60,
             )
             logger.info(f"Database pool initialized, min={PG_MIN_CONN}, max={PG_MAX_CONN}")
-        except (OSError, PostgresError) as exc:
+        except UNAVAILABLE_ERRORS as exc:
             _pool = None
             logger.warning(f"Database unavailable during pool init: {exc}")
             raise DatabaseUnavailableError("Database is unavailable") from exc
@@ -73,11 +92,22 @@ async def get_db_conn():
     if pool is None:
         raise DatabaseUnavailableError("Database is unavailable")
 
-    conn = await pool.acquire()
+    try:
+        conn = await pool.acquire()
+    except UNAVAILABLE_ERRORS as exc:
+        logger.warning(f"Database connection unavailable: {exc}")
+        raise DatabaseUnavailableError("Database is unavailable") from exc
+
     try:
         yield conn
+    except UNAVAILABLE_ERRORS as exc:
+        logger.warning(f"Database connection lost: {exc}")
+        raise DatabaseUnavailableError("Database is unavailable") from exc
     finally:
-        await pool.release(conn)
+        try:
+            await pool.release(conn)
+        except Exception as exc:
+            logger.warning(f"Failed to release database connection: {exc}")
 
 
 def get_db_conn_sync():

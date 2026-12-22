@@ -1,9 +1,21 @@
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any
 
 INTERNAL_ERROR_MESSAGE = '服务暂时不可用，请稍后重试'
+DATABASE_UNAVAILABLE_MESSAGE = '数据库暂时不可用，请稍后重试'
+
+
+def sanitize_non_finite(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: sanitize_non_finite(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [sanitize_non_finite(item) for item in value]
+    return value
 
 
 def clean_nan_values(value: Any) -> Any:

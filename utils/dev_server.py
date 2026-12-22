@@ -8,6 +8,10 @@ import time
 
 import uvicorn
 
+from utils.logger import get_logger
+
+logger = get_logger('dev_server')
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -61,7 +65,7 @@ def run(app):
         uvicorn.run(app, host=host, port=port)
         return
 
-    print('Tidewatch: Python auto-reload enabled', flush=True)
+    logger.info('Tidewatch: Python auto-reload enabled')
     try:
         while True:
             baseline = sources()
@@ -73,12 +77,12 @@ def run(app):
                     while True:
                         time.sleep(0.7)
                         if sources() != baseline:
-                            print('Python source changed. Reloading...', flush=True)
+                            logger.info('Python source changed. Reloading...')
                             break
                         if child.poll() == 0:
                             return
                         if child.returncode is not None:
-                            print('Startup failed. Waiting for source changes...', flush=True)
+                            logger.warning('Startup failed. Waiting for source changes...')
                             while sources() == baseline:
                                 time.sleep(0.7)
                             break

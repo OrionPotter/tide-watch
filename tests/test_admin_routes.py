@@ -14,7 +14,7 @@ class TestAdminRoutes:
 
     def test_list_monitor_stocks_success(self, client):
         mock_stock = MagicMock()
-        mock_stock.to_dict.return_value = {'code': 'sh600000', 'name': 'PF Bank', 'timeframe': 'daily', 'enabled': True}
+        mock_stock.to_dict.return_value = {'code': 'sh600000', 'name': 'PF Bank', 'timeframe': '1d', 'enabled': True}
 
         with patch('repositories.monitor_repository.MonitorStockRepository.get_all', new_callable=AsyncMock) as mock_get_all:
             mock_get_all.return_value = [mock_stock]
@@ -79,7 +79,7 @@ class TestAdminRoutes:
         assert response.json()['status'] == 'error'
 
     def test_create_monitor_stock_success(self, client):
-        stock_data = {'code': 'sh600000', 'name': 'PF Bank', 'timeframe': 'daily', 'reasonable_pe_min': 15, 'reasonable_pe_max': 20}
+        stock_data = {'code': 'sh600000', 'name': 'PF Bank', 'timeframe': '1d', 'reasonable_pe_min': 15, 'reasonable_pe_max': 20}
 
         with patch('repositories.monitor_repository.MonitorStockRepository.add', new_callable=AsyncMock) as mock_add:
             mock_add.return_value = (True, 'created')
@@ -89,7 +89,7 @@ class TestAdminRoutes:
         assert response.json()['status'] == 'success'
 
     def test_create_monitor_stock_failure(self, client):
-        stock_data = {'code': 'sh600000', 'name': 'PF Bank', 'timeframe': 'daily', 'reasonable_pe_min': 15, 'reasonable_pe_max': 20}
+        stock_data = {'code': 'sh600000', 'name': 'PF Bank', 'timeframe': '1d', 'reasonable_pe_min': 15, 'reasonable_pe_max': 20}
 
         with patch('repositories.monitor_repository.MonitorStockRepository.add', new_callable=AsyncMock) as mock_add:
             mock_add.return_value = (False, 'create failed')
@@ -99,7 +99,7 @@ class TestAdminRoutes:
         assert response.json()['status'] == 'error'
 
     def test_update_monitor_stock_success(self, client):
-        stock_data = {'name': 'PF Bank', 'timeframe': 'weekly', 'reasonable_pe_min': 18, 'reasonable_pe_max': 25}
+        stock_data = {'name': 'PF Bank', 'timeframe': '2d', 'reasonable_pe_min': 18, 'reasonable_pe_max': 25}
 
         with patch('repositories.monitor_repository.MonitorStockRepository.update', new_callable=AsyncMock) as mock_update:
             mock_update.return_value = True
@@ -109,7 +109,7 @@ class TestAdminRoutes:
         assert response.json()['status'] == 'success'
 
     def test_update_monitor_stock_failure(self, client):
-        stock_data = {'name': 'PF Bank', 'timeframe': 'weekly', 'reasonable_pe_min': 18, 'reasonable_pe_max': 25}
+        stock_data = {'name': 'PF Bank', 'timeframe': '2d', 'reasonable_pe_min': 18, 'reasonable_pe_max': 25}
 
         with patch('repositories.monitor_repository.MonitorStockRepository.update', new_callable=AsyncMock) as mock_update:
             mock_update.return_value = False

@@ -1,5 +1,5 @@
 # repositories/eps_cache_repository.py
-from utils.db import get_db_conn
+from utils.db import DatabaseUnavailableError, get_db_conn
 from utils.logger import get_logger
 
 logger = get_logger('eps_cache_repository')
@@ -10,23 +10,19 @@ class EpsCacheRepository:
 
     @staticmethod
     async def get(code):
-        """获取 EPS 缓存"""
+        """获取 24 小时内有效的 EPS 缓存"""
         async with get_db_conn() as conn:
             row = await conn.fetchrow(
-                '''SELECT eps_value, updated_at 
-                   FROM eps_cache 
-                   WHERE code = $1''',
+                '''SELECT eps_value
+                   FROM eps_cache
+                   WHERE code = $1
+                     AND updated_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours' ''',
                 code
             )
-            
             if row:
-                # 检查是否过期（24小时）
-                from datetime import datetime, timedelta
-                if datetime.now() - row['updated_at'] < timedelta(hours=24):
-                    eps_value = row['eps_value']
-                    logger.debug(f"从数据库缓存获取 {code} 的 EPS: {eps_value}")
-                    return eps_value
-            
+                eps_value = float(row['eps_value'])
+                logger.debug(f"从数据库缓存获取 {code} 的 EPS: {eps_value}")
+                return eps_value
             return None
 
     @staticmethod
@@ -44,33 +40,27 @@ class EpsCacheRepository:
                 )
                 logger.debug(f"已缓存 {code} 的 EPS: {eps_value}")
                 return True
+            except DatabaseUnavailableError:
+                raise
             except Exception as e:
                 logger.error(f"保存 EPS 缓存失败: {e}")
                 return False
 
     @staticmethod
     async def get_batch(codes):
-        """批量获取 EPS 缓存"""
+        """批量获取 24 小时内有效的 EPS 缓存"""
         if not codes:
             return {}
-        
+
         async with get_db_conn() as conn:
             rows = await conn.fetch(
-                '''SELECT code, eps_value, updated_at
+                '''SELECT code, eps_value
                    FROM eps_cache
-                   WHERE code = ANY($1)''',
+                   WHERE code = ANY($1)
+                     AND updated_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours' ''',
                 codes
             )
-            
-            from datetime import datetime, timedelta
-            result = {}
-            for row in rows:
-                # 检查是否过期
-                if datetime.now() - row['updated_at'] < timedelta(hours=24):
-                    eps_value = row['eps_value']
-                    result[row['code']] = eps_value
-            
-            return result
+            return {row['code']: float(row['eps_value']) for row in rows}
 
     @staticmethod
     async def clean_old_data(hours=24):
